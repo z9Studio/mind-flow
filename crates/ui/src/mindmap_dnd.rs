@@ -86,7 +86,7 @@ impl MindMapView {
         self.node_drag = Some(d);
         if d.moved {
             self.drag = None; // never pan while moving topics
-            let carried = self.lift().map(|l| l.all).unwrap_or_default();
+            let carried = self.lift().map_or_else(HashSet::new, |l| l.all);
             self.drop = self.drop_at(d.cur, &carried);
             cx.notify();
         }
