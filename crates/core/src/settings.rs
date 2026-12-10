@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 const MIN_WINDOW_WIDTH: f32 = 640.0;
 const MIN_WINDOW_HEIGHT: f32 = 480.0;
-const DEFAULT_WINDOW_WIDTH: f32 = 1120.0;
-const DEFAULT_WINDOW_HEIGHT: f32 = 720.0;
+const DEFAULT_WINDOW_WIDTH: f32 = 1440.0;
+const DEFAULT_WINDOW_HEIGHT: f32 = 900.0;
 
 /// User-selected application theme mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

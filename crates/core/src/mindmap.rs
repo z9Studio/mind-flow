@@ -17,7 +17,18 @@ pub struct Topic {
     pub parent: Option<TopicId>,
     pub children: Vec<TopicId>,
     pub collapsed: bool,
+    /// Palette index overriding the branch colour; `None` inherits from the branch.
+    #[serde(default)]
+    pub color: Option<u8>,
+    /// Priority 0 (P0, most urgent) to [`MAX_PRIORITY`]; `None` for unset.
+    #[serde(default)]
+    pub priority: Option<u8>,
+    #[serde(default)]
+    pub note: String,
 }
+
+pub const MAX_PRIORITY: u8 = 3;
+pub const MAX_NOTE_LEN: usize = 10_000;
 
 /// A rooted tree of topics. All edits go through methods so the tree stays consistent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +66,9 @@ impl MindMap {
             parent: None,
             children: Vec::new(),
             collapsed: false,
+            color: None,
+            priority: None,
+            note: String::new(),
         };
         Ok(Self {
             topics: BTreeMap::from([(0, root)]),
@@ -99,6 +113,9 @@ impl MindMap {
             parent: Some(parent),
             children: Vec::new(),
             collapsed: false,
+            color: None,
+            priority: None,
+            note: String::new(),
         };
         self.topics.insert(id, topic);
         Ok(id)
@@ -125,6 +142,31 @@ impl MindMap {
     pub fn rename(&mut self, id: TopicId, title: &str) -> Result<(), CoreError> {
         let title = clean_title(title)?;
         self.topic_mut(id)?.title = title;
+        Ok(())
+    }
+
+    pub fn set_color(&mut self, id: TopicId, color: Option<u8>) -> Result<(), CoreError> {
+        self.topic_mut(id)?.color = color;
+        Ok(())
+    }
+
+    pub fn set_priority(&mut self, id: TopicId, priority: Option<u8>) -> Result<(), CoreError> {
+        if priority.is_some_and(|p| p > MAX_PRIORITY) {
+            return Err(CoreError::Validation(format!(
+                "priority must be at most {MAX_PRIORITY}"
+            )));
+        }
+        self.topic_mut(id)?.priority = priority;
+        Ok(())
+    }
+
+    pub fn set_note(&mut self, id: TopicId, note: &str) -> Result<(), CoreError> {
+        if note.chars().count() > MAX_NOTE_LEN {
+            return Err(CoreError::Validation(format!(
+                "note exceeds {MAX_NOTE_LEN} characters"
+            )));
+        }
+        note.clone_into(&mut self.topic_mut(id)?.note);
         Ok(())
     }
 

@@ -1,19 +1,21 @@
-//! Interactive mind map canvas: renders the laid-out tree and handles keyboard/mouse editing.
+//! Mind map editor view: owns the editing session, camera and selection; rendering lives in
+//! `mindmap_paint` / `mindmap_controls` / `inspector` / `outline`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use app_core::{Dir, Editor, MindMap, NodeBox, TopicId, layout};
+use app_core::{Dir, Editor, Layout, MindMap, NodeBox, TopicId, Viewport, layout};
+use gpui::prelude::*;
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels,
+    Subscription, Window, div,
 };
 use rust_i18n::t;
 
-use crate::mindmap_paint::connector;
+use crate::inspector::Inspector;
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::theme;
 
 /// Where keyboard focus should move on the next render (needs a `Window`, which events lack).
 pub(crate) enum Focus {
@@ -22,9 +24,31 @@ pub(crate) enum Focus {
     Rename,
 }
 
+/// Which panes of the editor are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    Canvas,
+    Outline,
+    Split,
+}
+
+/// Mouse-drag panning: where the drag began and the pan at that moment.
+#[derive(Clone, Copy)]
+pub(crate) struct Drag {
+    pub(crate) from: (f32, f32),
+    pub(crate) pan: (f32, f32),
+}
+
+/// Layout cached per editor revision, with an id index.
+pub(crate) struct Cached {
+    revision: u64,
+    pub(crate) lay: Rc<Layout>,
+    pub(crate) index: HashMap<TopicId, usize>,
+}
+
 pub struct MindMapView {
     pub(crate) editor: Editor,
-    focus_handle: FocusHandle,
+    pub(crate) focus_handle: FocusHandle,
     pub(crate) rename: Entity<TextInput>,
     pub(crate) renaming: bool,
     pub(crate) want_focus: Focus,
@@ -34,11 +58,18 @@ pub struct MindMapView {
     pub(crate) saved: Option<u64>,
     pub(crate) status: Option<String>,
     pub(crate) confirm_discard: bool,
+    pub(crate) vp: Viewport,
+    pub(crate) fit_pending: bool,
+    pub(crate) canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) mode: ViewMode,
+    pub(crate) cache: Option<Cached>,
+    pub(crate) inspector: Inspector,
     _rename_sub: Subscription,
 }
 
 impl MindMapView {
-    pub fn new(cx: &mut Context<'_, Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let map = MindMap::new(&t!("map.central"))
             .or_else(|_| MindMap::new("Central Topic"))
             .expect("literal title is valid");
@@ -59,11 +90,56 @@ impl MindMapView {
             saved: Some(0),
             status: None,
             confirm_discard: false,
+            vp: Viewport::default(),
+            fit_pending: true,
+            canvas_bounds: Rc::new(Cell::new(Bounds::default())),
+            drag: None,
+            mode: ViewMode::Canvas,
+            cache: None,
+            inspector: Inspector::new(window, cx),
             _rename_sub: rename_sub,
         }
     }
 
-    fn begin_rename(&mut self, cx: &mut Context<'_, Self>) {
+    pub fn set_mode(&mut self, mode: ViewMode, cx: &mut Context<'_, Self>) {
+        self.mode = mode;
+        cx.notify();
+    }
+
+    #[must_use]
+    pub fn mode(&self) -> ViewMode {
+        self.mode
+    }
+
+    /// Layout of the current content, recomputed only when the editor revision changed.
+    pub(crate) fn layout(&mut self) -> Rc<Layout> {
+        let rev = self.editor.revision();
+        if self.cache.as_ref().is_none_or(|c| c.revision != rev) {
+            let lay = layout(self.editor.map());
+            let index = lay
+                .nodes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.id, i))
+                .collect();
+            self.cache = Some(Cached {
+                revision: rev,
+                lay: Rc::new(lay),
+                index,
+            });
+        }
+        self.cache
+            .as_ref()
+            .map_or_else(Default::default, |c| c.lay.clone())
+    }
+
+    pub(crate) fn node_box(&mut self, id: TopicId) -> Option<NodeBox> {
+        let lay = self.layout();
+        let i = *self.cache.as_ref()?.index.get(&id)?;
+        lay.nodes.get(i).copied()
+    }
+
+    pub(crate) fn begin_rename(&mut self, cx: &mut Context<'_, Self>) {
         let title = self
             .editor
             .map()
@@ -78,9 +154,9 @@ impl MindMapView {
     }
 
     /// Ends rename mode; `Some(title)` commits it (blank titles are ignored by the model).
-    fn finish_rename(&mut self, title: Option<&str>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn finish_rename(&mut self, title: Option<&str>, cx: &mut Context<'_, Self>) {
         if let Some(title) = title {
-            Self::report(self.editor.rename_selected(title).map(drop));
+            Self::report(self.editor.rename_selected(title));
         }
         self.renaming = false;
         self.want_focus = Focus::Map;
@@ -88,14 +164,14 @@ impl MindMapView {
     }
 
     /// A rejected edit (e.g. deleting the central topic) just does nothing; log for diagnosis.
-    fn report(result: Result<(), app_core::CoreError>) {
+    pub(crate) fn report(result: Result<(), app_core::CoreError>) {
         if let Err(err) = result {
             tracing::debug!(%err, "mind map edit rejected");
         }
     }
 
     /// Adds a topic, then lets the user type its title straight away.
-    fn add_and_rename(&mut self, child: bool, cx: &mut Context<'_, Self>) {
+    pub(crate) fn add_and_rename(&mut self, child: bool, cx: &mut Context<'_, Self>) {
         let title = t!("map.new_topic").into_owned();
         let added = if child {
             self.editor.add_child(&title)
@@ -103,12 +179,20 @@ impl MindMapView {
             self.editor.add_sibling(&title)
         };
         match added {
-            Ok(_) => self.begin_rename(cx),
+            Ok(id) => {
+                self.begin_rename(cx);
+                self.reveal(id, cx);
+            }
             Err(err) => tracing::debug!(%err, "mind map edit rejected"),
         }
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<'_, Self>) {
+    pub(crate) fn on_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let key = event.keystroke.key.as_str();
         let m = event.keystroke.modifiers;
         if self.renaming {
@@ -125,6 +209,9 @@ impl MindMapView {
             ("s", true) => self.save(m.shift, false, cx),
             ("e", true) => self.save(true, true, cx),
             ("o", true) => self.open(cx),
+            ("0", true) => self.fit(cx),
+            ("=" | "+", true) => self.zoom_by(1.2, window, cx),
+            ("-", true) => self.zoom_by(1.0 / 1.2, window, cx),
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
@@ -134,11 +221,21 @@ impl MindMapView {
             ("down", false) => self.editor.navigate(Dir::Down),
             ("left", false) => self.editor.navigate(Dir::Left),
             ("right", false) => self.editor.navigate(Dir::Right),
-            ("z", true) if m.shift => drop(self.editor.redo()),
-            ("z", true) => drop(self.editor.undo()),
-            ("y", true) => drop(self.editor.redo()),
+            ("z", true) if m.shift => {
+                let _ = self.editor.redo();
+            }
+            ("z", true) => {
+                let _ = self.editor.undo();
+            }
+            ("y", true) => {
+                let _ = self.editor.redo();
+            }
             _ => return,
         }
+        // Handled: stop GPUI from also using Tab/Enter/arrows for focus traversal.
+        cx.stop_propagation();
+        let sel = self.editor.selected();
+        self.reveal(sel, cx);
         cx.notify();
     }
 
@@ -168,62 +265,22 @@ impl MindMapView {
 impl Render for MindMapView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         match std::mem::replace(&mut self.want_focus, Focus::Keep) {
-            Focus::Map => self.focus_handle.focus(window),
-            Focus::Rename => self.rename.focus_handle(cx).focus(window),
+            Focus::Map => self.focus_handle.focus(window, cx),
+            Focus::Rename => self.rename.focus_handle(cx).focus(window, cx),
             Focus::Keep => {}
         }
-        let colors = theme(cx);
-        let lay = layout(self.editor.map());
-        let boxes: HashMap<TopicId, NodeBox> = lay.nodes.iter().map(|n| (n.id, *n)).collect();
-
-        let mut items: Vec<AnyElement> = Vec::with_capacity(lay.nodes.len() + lay.edges.len() * 3);
-        for (p, c) in &lay.edges {
-            if let (Some(&a), Some(&b)) = (boxes.get(p), boxes.get(c)) {
-                items.extend(connector(a, b, colors.border));
-            }
-        }
-        items.extend(
-            lay.nodes
-                .iter()
-                .filter_map(|n| self.node_element(*n, colors, cx)),
-        );
-
+        let show_outline = self.mode != ViewMode::Canvas;
+        let show_canvas = self.mode != ViewMode::Outline;
         div()
             .id("mindmap")
             .track_focus(&self.focus_handle)
-            .flex_1()
-            .min_h_0()
-            .w_full()
+            .size_full()
             .flex()
-            .flex_col()
-            .gap_2()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, _| {
-                    if !this.renaming {
-                        this.focus_handle.focus(window);
-                    }
-                }),
+            .on_key_down(
+                cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)),
             )
-            .child(
-                div()
-                    .id("map-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_scroll()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.background)
-                    .child(
-                        div()
-                            .relative()
-                            .w(px(lay.width))
-                            .h(px(lay.height))
-                            .children(items),
-                    ),
-            )
-            .child(self.footer(colors))
+            .when(show_outline, |el| el.child(self.outline(!show_canvas, cx)))
+            .when(show_canvas, |el| el.child(self.canvas_area(window, cx)))
+            .child(self.inspector_panel(window, cx))
     }
 }

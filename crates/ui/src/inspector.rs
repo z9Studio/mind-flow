@@ -1,0 +1,209 @@
+//! Right-hand node inspector: name, colour, priority and note of the selected topic.
+
+use app_core::TopicId;
+use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui::prelude::*;
+use gpui::{Context, Entity, Subscription, Window, div, px};
+use rust_i18n::t;
+
+use crate::mindmap_view::MindMapView;
+use crate::studio::{BRANCHES, LINE, MUTED, PANEL, PRIORITY, TEXT, hex};
+
+/// Input widgets plus the topic/revision they were last filled from.
+pub(crate) struct Inspector {
+    name: Entity<InputState>,
+    note: Entity<TextareaState>,
+    synced: Option<(TopicId, u64)>,
+    _subs: Vec<Subscription>,
+}
+
+impl Inspector {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<'_, MindMapView>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let note = cx.new(|cx| TextareaState::new(window, cx));
+        let on_name = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.commit_inspector(cx);
+            }
+        });
+        let on_note = cx.subscribe_in(&note, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Blur) {
+                this.commit_inspector(cx);
+            }
+        });
+        Self {
+            name,
+            note,
+            synced: None,
+            _subs: vec![on_name, on_note],
+        }
+    }
+}
+
+fn label(text: String) -> impl IntoElement {
+    div().text_size(px(11.0)).text_color(hex(MUTED)).child(text)
+}
+
+impl MindMapView {
+    /// Writes the inspector fields back to the topic they were filled from.
+    /// Targets the synced topic, not the selection, because blur fires after a click moved it.
+    pub(crate) fn commit_inspector(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((id, _)) = self.inspector.synced else {
+            return;
+        };
+        let name = self.inspector.name.read(cx).value().to_string();
+        let note = self.inspector.note.read(cx).value().to_string();
+        let Some(topic) = self.editor.map().get(id) else {
+            return;
+        };
+        let (rename, renote) = (
+            topic.title != name.trim() && !name.trim().is_empty(),
+            topic.note != note,
+        );
+        let prev = self.editor.selected();
+        self.editor.select(id);
+        if rename {
+            Self::report(self.editor.rename_selected(&name));
+        }
+        if renote {
+            Self::report(self.editor.set_note(&note));
+        }
+        self.editor.select(prev);
+        if rename || renote {
+            cx.notify();
+        }
+    }
+
+    fn sync_inspector(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let key = (self.editor.selected(), self.editor.revision());
+        if self.inspector.synced == Some(key) {
+            return;
+        }
+        if self.inspector.synced.is_some_and(|(id, _)| id != key.0) {
+            self.commit_inspector(cx);
+        }
+        let key = (self.editor.selected(), self.editor.revision());
+        let Some(topic) = self.editor.map().get(key.0) else {
+            return;
+        };
+        let (title, note) = (topic.title.clone(), topic.note.clone());
+        self.inspector
+            .name
+            .update(cx, |s, cx| s.set_value(title, window, cx));
+        self.inspector
+            .note
+            .update(cx, |s, cx| s.set_value(note, window, cx));
+        self.inspector.synced = Some(key);
+    }
+
+    pub(crate) fn inspector_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> impl IntoElement {
+        self.sync_inspector(window, cx);
+        let sel = self.editor.selected();
+        let (color, priority, kids) = self
+            .editor
+            .map()
+            .get(sel)
+            .map_or((None, None, 0), |t| (t.color, t.priority, t.children.len()));
+
+        let swatches = BRANCHES.iter().enumerate().map(|(i, &c)| {
+            let on = color == u8::try_from(i).ok();
+            div()
+                .id(("swatch", i))
+                .size(px(22.0))
+                .rounded_full()
+                .cursor_pointer()
+                .bg(hex(c))
+                .border_2()
+                .border_color(if on { hex(TEXT) } else { hex(PANEL) })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let pick = u8::try_from(i)
+                        .ok()
+                        .filter(|p| Some(*p) != this.editor.map().get(sel).and_then(|t| t.color));
+                    Self::report(this.editor.set_color(pick));
+                    cx.notify();
+                }))
+        });
+        let chips = (0u8..4).map(|p| {
+            let on = priority == Some(p);
+            let c = hex(PRIORITY[usize::from(p)]);
+            div()
+                .id(("prio", usize::from(p)))
+                .px_2()
+                .py_0p5()
+                .rounded_md()
+                .text_size(px(11.0))
+                .cursor_pointer()
+                .border_1()
+                .border_color(if on { c } else { hex(LINE) })
+                .text_color(if on { c } else { hex(MUTED) })
+                .bg(if on {
+                    c.opacity(0.16)
+                } else {
+                    gpui::transparent_black()
+                })
+                .child(format!("P{p}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    Self::report(this.editor.set_priority(if on { None } else { Some(p) }));
+                    cx.notify();
+                }))
+        });
+
+        div()
+            .id("inspector")
+            .w(px(280.0))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .p_4()
+            .overflow_y_scroll()
+            .bg(hex(PANEL))
+            .border_l_1()
+            .border_color(hex(LINE))
+            .text_color(hex(TEXT))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(t!("inspector.title").into_owned()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.name").into_owned()))
+                    .child(Input::new(&self.inspector.name)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.color").into_owned()))
+                    .child(div().flex().gap_2().children(swatches)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.priority").into_owned()))
+                    .child(div().flex().gap_1p5().children(chips)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.note").into_owned()))
+                    .child(Textarea::new(&self.inspector.note).h(px(150.0))),
+            )
+            .child(label(t!("inspector.children", count = kids).into_owned()))
+    }
+}

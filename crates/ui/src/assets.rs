@@ -14,14 +14,20 @@ pub struct EmbeddedAssets;
 
 impl AssetSource for EmbeddedAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(CustomAssets::get(path).map(|file| file.data))
+        match CustomAssets::get(path) {
+            Some(file) => Ok(Some(file.data)),
+            // gpui-kit components draw their icons from its bundled set.
+            None => gpui::assets::Assets.load(path),
+        }
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         let items = CustomAssets::iter()
             .filter(|name| name.starts_with(path))
             .map(|name| SharedString::from(name.into_owned()))
-            .collect();
+            .collect::<Vec<_>>();
+        let mut items = items;
+        items.extend(gpui::assets::Assets.list(path)?);
         Ok(items)
     }
 }

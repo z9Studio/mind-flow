@@ -4,18 +4,17 @@ use app_core::{
     AppConfig, CoreError, NewNote, Note, ThemePreference, WindowGeometry, fuzzy_filter,
 };
 use app_infra::{AsyncRuntime, ConfigStore, Database};
+use gpui::component::command::CommandState;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Window, div, px,
 };
 use rust_i18n::t;
 
-use crate::command_palette::render_command_palette;
 use crate::mindmap_view::MindMapView;
-use crate::panels::{render_notes, render_settings, render_sidebar};
-use crate::primitives::{ButtonVariant, button};
+use crate::panels::{render_notes, render_settings};
+use crate::studio::{BG, TEXT, hex};
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{apply_theme, next_theme_preference, theme};
 
@@ -34,13 +33,13 @@ pub struct WorkspaceView {
     db: Database,
     runtime: AsyncRuntime,
     focus_handle: FocusHandle,
-    section: ActiveSection,
-    palette_open: bool,
+    pub(crate) section: ActiveSection,
+    pub(crate) palette: Option<Entity<CommandState>>,
     toast: Option<String>,
     notes: Vec<Note>,
     filtered_notes: Vec<Note>,
     search_query: String,
-    map_view: Entity<MindMapView>,
+    pub(crate) map_view: Entity<MindMapView>,
     note_input: Entity<TextInput>,
     search_input: Entity<TextInput>,
     _subscriptions: Vec<Subscription>,
@@ -89,9 +88,9 @@ impl WorkspaceView {
             }
         });
 
-        let map_view = cx.new(MindMapView::new);
+        let map_view = cx.new(|cx| MindMapView::new(window, cx));
         let focus_handle = cx.focus_handle();
-        focus_handle.focus(window);
+        focus_handle.focus(window, cx);
 
         let mut view = Self {
             config,
@@ -100,7 +99,7 @@ impl WorkspaceView {
             runtime,
             focus_handle,
             section: ActiveSection::Map,
-            palette_open: false,
+            palette: None,
             toast: None,
             notes: Vec::new(),
             filtered_notes: Vec::new(),
@@ -128,7 +127,7 @@ impl WorkspaceView {
 
     /// Closes the command palette overlay.
     pub fn close_palette(&mut self, cx: &mut Context<'_, Self>) {
-        self.palette_open = false;
+        self.palette = None;
         cx.notify();
     }
 
@@ -266,50 +265,6 @@ impl WorkspaceView {
         })
         .detach();
     }
-
-    fn render_header(
-        colors: crate::theme::ThemeColors,
-        cx: &mut Context<'_, Self>,
-    ) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(colors.muted_foreground)
-                    .child(t!("app.subtitle").into_owned()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        button(
-                            "cmd-palette-btn",
-                            t!("command.open_palette").into_owned(),
-                            ButtonVariant::Ghost,
-                            false,
-                            colors,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.palette_open = true;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        button(
-                            "theme-toggle-btn",
-                            t!("theme.toggle").into_owned(),
-                            ButtonVariant::Ghost,
-                            false,
-                            colors,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
-                    ),
-            )
-    }
 }
 
 impl Render for WorkspaceView {
@@ -317,15 +272,22 @@ impl Render for WorkspaceView {
         let colors = theme(cx);
         let content = match self.section {
             ActiveSection::Map => self.map_view.clone().into_any_element(),
-            ActiveSection::Notes => render_notes(
-                self.notes.is_empty(),
-                self.filtered_notes.len(),
-                &self.note_input,
-                &self.search_input,
-                cx,
-            )
-            .into_any_element(),
-            ActiveSection::Settings => render_settings(self.config.theme, cx).into_any_element(),
+            ActiveSection::Notes => div()
+                .size_full()
+                .p_6()
+                .child(render_notes(
+                    self.notes.is_empty(),
+                    self.filtered_notes.len(),
+                    &self.note_input,
+                    &self.search_input,
+                    cx,
+                ))
+                .into_any_element(),
+            ActiveSection::Settings => div()
+                .size_full()
+                .p_6()
+                .child(render_settings(self.config.theme, cx))
+                .into_any_element(),
         };
 
         div()
@@ -334,32 +296,29 @@ impl Render for WorkspaceView {
             .relative()
             .size_full()
             .flex()
-            .bg(colors.background)
-            .text_color(colors.foreground)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .flex_col()
+            .bg(hex(BG))
+            .text_color(hex(TEXT))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let cmd_or_ctrl =
                     event.keystroke.modifiers.platform || event.keystroke.modifiers.control;
                 if cmd_or_ctrl && event.keystroke.key == "k" {
-                    this.palette_open = !this.palette_open;
-                    cx.notify();
-                } else if event.keystroke.key == "escape" && this.palette_open {
+                    this.toggle_palette(window, cx);
+                } else if event.keystroke.key == "escape" && this.palette.is_some() {
                     this.close_palette(cx);
                 }
             }))
-            .child(render_sidebar(self.section, cx))
+            .child(self.title_bar(cx))
+            .child(self.header(cx))
             .child(
                 div()
                     .flex_1()
-                    .h_full()
                     .min_h_0()
                     .flex()
-                    .flex_col()
-                    .p_4()
-                    .gap_4()
-                    .child(Self::render_header(colors, cx))
-                    .child(content),
+                    .child(self.sidebar(cx))
+                    .child(div().flex_1().min_w_0().h_full().child(content)),
             )
-            .when(self.palette_open, |el| el.child(render_command_palette(cx)))
+            .children(self.render_palette(cx))
             .when_some(self.toast.as_ref(), |el, msg| {
                 el.child(
                     div()

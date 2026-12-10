@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::Context as _;
 use app_infra::{AsyncRuntime, ConfigStore, Database, init_logging};
 use app_ui::{EmbeddedAssets, WorkspaceView, apply_theme, init_i18n};
-use gpui::{AppContext as _, Application, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 
 use crate::tray::{SystemTray, TrayAction};
 
@@ -47,9 +47,11 @@ fn run() -> anyhow::Result<()> {
     let initial_theme = config.theme;
     let initial_window = config.window.clamped();
 
-    Application::new()
+    gpui::application()
         .with_assets(EmbeddedAssets)
         .run(move |cx| {
+            gpui::init(cx);
+            gpui::component::Theme::change(gpui::component::ThemeMode::Dark, None, cx);
             apply_theme(initial_theme, cx);
 
             let bounds = Bounds::centered(
@@ -59,52 +61,45 @@ fn run() -> anyhow::Result<()> {
             );
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..WindowOptions::default()
+                ..gpui::component::TitleBar::window_options()
             };
 
-            let mut view_entity = None;
-            if let Err(err) = cx.open_window(options, |window, cx| {
-                let entity = cx.new(|cx| {
-                    WorkspaceView::new(
-                        config.clone(),
-                        config_store.clone(),
-                        db.clone(),
-                        runtime.clone(),
-                        window,
-                        cx,
-                    )
-                });
-                view_entity = Some(entity.clone());
-                entity
-            }) {
-                tracing::error!(?err, "failed to open main window");
-            }
+            let opened = gpui::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| WorkspaceView::new(config, config_store, db, runtime, window, cx))
+            });
 
-            match SystemTray::new() {
-                Ok((tray, tray_rx)) => {
-                    cx.spawn(async move |cx| {
-                        let _tray = tray;
-                        while let Ok(action) = tray_rx.recv().await {
-                            match action {
-                                TrayAction::ShowWindow => {
-                                    let _ = cx.update(|cx| cx.activate(true));
-                                }
-                                TrayAction::ToggleTheme => {
-                                    if let Some(ref view) = view_entity {
-                                        let _ = view.update(cx, WorkspaceView::toggle_theme);
-                                    }
-                                }
-                                TrayAction::Quit => {
-                                    let _ = cx.update(|cx| cx.quit());
-                                    break;
-                                }
-                            }
+            cx.spawn(async move |cx| {
+                let view = match opened.await {
+                    Ok((_, view)) => view,
+                    Err(err) => {
+                        tracing::error!(?err, "failed to open main window");
+                        return;
+                    }
+                };
+                let (tray, tray_rx) = match SystemTray::new() {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        tracing::warn!(%err, "failed to initialize system tray");
+                        return;
+                    }
+                };
+                let _tray = tray;
+                while let Ok(action) = tray_rx.recv().await {
+                    match action {
+                        TrayAction::ShowWindow => {
+                            let () = cx.update(|cx| cx.activate(true));
                         }
-                    })
-                    .detach();
+                        TrayAction::ToggleTheme => {
+                            let () = view.update(cx, WorkspaceView::toggle_theme);
+                        }
+                        TrayAction::Quit => {
+                            let () = cx.update(|cx| cx.quit());
+                            break;
+                        }
+                    }
                 }
-                Err(err) => tracing::warn!(%err, "failed to initialize system tray"),
-            }
+            })
+            .detach();
         });
 
     Ok(())

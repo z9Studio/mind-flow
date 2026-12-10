@@ -1,0 +1,326 @@
+//! Floating canvas chrome: tool bar, selection bar, zoom bar, status pill and minimap.
+
+use std::rc::Rc;
+
+use app_core::{Layout, Viewport};
+use gpui::component::{Icon, IconName, Sizable as _};
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, BorderStyle, Bounds, Context, Div, Hsla, MouseButton, SharedString, Stateful,
+    canvas, div, fill, outline, point, px, size,
+};
+use rust_i18n::t;
+
+use crate::mindmap_paint::resolve_color;
+use crate::mindmap_view::MindMapView;
+use crate::studio::{ACCENT, LINE, MUTED, PANEL, TEXT, hex};
+
+const MAP_W: f32 = 200.0;
+const MAP_H: f32 = 124.0;
+
+/// Frosted panel base shared by every floating control.
+pub(crate) fn glass() -> Div {
+    div()
+        .bg(hex(PANEL).opacity(0.88))
+        .border_1()
+        .border_color(hex(LINE))
+        .rounded_xl()
+        .shadow_lg()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+fn tool(id: &'static str, icon: IconName, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .px_3()
+        .py_1p5()
+        .rounded_lg()
+        .cursor_pointer()
+        .text_color(hex(MUTED))
+        .hover(|s| s.bg(hex(TEXT).opacity(0.07)).text_color(hex(TEXT)))
+        .child(Icon::new(icon).small())
+        .child(div().text_size(px(10.0)).child(label.into()))
+}
+
+pub(crate) fn icon_button(id: &'static str, icon: IconName) -> Stateful<Div> {
+    div()
+        .id(id)
+        .p_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .text_color(hex(MUTED))
+        .hover(|s| s.bg(hex(TEXT).opacity(0.07)).text_color(hex(TEXT)))
+        .child(Icon::new(icon).small())
+}
+
+impl MindMapView {
+    pub(crate) fn toolbar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .absolute()
+            .top(px(16.0))
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
+                glass()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p_1()
+                    .child(
+                        tool("tb-sibling", IconName::Plus, t!("tool.topic").into_owned())
+                            .on_click(cx.listener(|this, _, _, cx| this.add_and_rename(false, cx))),
+                    )
+                    .child(
+                        tool(
+                            "tb-child",
+                            IconName::Network,
+                            t!("tool.subtopic").into_owned(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.add_and_rename(true, cx))),
+                    )
+                    .child(
+                        tool(
+                            "tb-fold",
+                            IconName::ChevronsUpDown,
+                            t!("tool.fold").into_owned(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            Self::report(this.editor.toggle_collapse());
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        tool(
+                            "tb-delete",
+                            IconName::Delete,
+                            t!("tool.delete").into_owned(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            Self::report(this.editor.delete_selected());
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        tool("tb-fit", IconName::Maximize, t!("tool.fit").into_owned())
+                            .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
+                    ),
+            )
+    }
+
+    /// Quick actions floating above the selected topic.
+    pub(crate) fn hover_bar(
+        &mut self,
+        vp: Viewport,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if self.renaming {
+            return None;
+        }
+        let n = self.node_box(self.editor.selected())?;
+        let (sx, sy) = vp.to_screen(n.x, n.y);
+        let chip = |id: &'static str, label: String| {
+            div()
+                .id(id)
+                .px_2()
+                .py_0p5()
+                .rounded_md()
+                .text_size(px(11.0))
+                .cursor_pointer()
+                .text_color(hex(TEXT))
+                .hover(|s| s.bg(hex(ACCENT).opacity(0.35)))
+                .child(label)
+        };
+        Some(
+            glass()
+                .absolute()
+                .left(px(sx))
+                .top(px((sy - 38.0).max(4.0)))
+                .flex()
+                .gap_0p5()
+                .p_0p5()
+                .rounded_lg()
+                .child(
+                    chip("hb-sub", t!("tool.sub").into_owned())
+                        .on_click(cx.listener(|this, _, _, cx| this.add_and_rename(true, cx))),
+                )
+                .child(
+                    chip("hb-sib", t!("tool.sibling").into_owned())
+                        .on_click(cx.listener(|this, _, _, cx| this.add_and_rename(false, cx))),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(crate) fn zoom_bar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let pct = format!("{:.0}%", self.vp.zoom * 100.0);
+        glass()
+            .absolute()
+            .left(px(16.0))
+            .bottom(px(16.0))
+            .flex()
+            .items_center()
+            .p_1()
+            .gap_0p5()
+            .child(
+                icon_button("z-out", IconName::Minus)
+                    .on_click(cx.listener(|this, _, w, cx| this.zoom_by(1.0 / 1.2, w, cx))),
+            )
+            .child(
+                div()
+                    .w(px(44.0))
+                    .text_center()
+                    .text_xs()
+                    .text_color(hex(TEXT))
+                    .child(pct),
+            )
+            .child(
+                icon_button("z-in", IconName::Plus)
+                    .on_click(cx.listener(|this, _, w, cx| this.zoom_by(1.2, w, cx))),
+            )
+            .child(
+                icon_button("z-fit", IconName::Maximize)
+                    .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
+            )
+            .child(div().w(px(1.0)).h(px(16.0)).mx_1().bg(hex(LINE)))
+            .child(
+                icon_button("undo", IconName::Undo2).on_click(cx.listener(|this, _, _, cx| {
+                    let _ = this.editor.undo();
+                    cx.notify();
+                })),
+            )
+            .child(
+                icon_button("redo", IconName::Redo2).on_click(cx.listener(|this, _, _, cx| {
+                    let _ = this.editor.redo();
+                    cx.notify();
+                })),
+            )
+    }
+
+    pub(crate) fn status_pill(&self) -> Option<impl IntoElement> {
+        if self.canvas_bounds.get().size.width < px(1000.0) {
+            return None;
+        }
+        let name = self.path.as_ref().and_then(|p| p.file_name()).map_or_else(
+            || t!("map.untitled").into_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let marker = if self.is_dirty() { " •" } else { "" };
+        let status = self
+            .status
+            .as_ref()
+            .map_or_else(String::new, |s| format!("{s} · "));
+        Some(
+            div()
+                .absolute()
+                .bottom(px(16.0))
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    glass()
+                        .px_3()
+                        .py_1()
+                        .rounded_full()
+                        .text_size(px(11.0))
+                        .text_color(hex(MUTED))
+                        .child(format!(
+                            "{status}{} · {name}{marker}",
+                            t!("map.hint_short", count = self.editor.map().len())
+                        )),
+                ),
+        )
+    }
+
+    pub(crate) fn minimap(&self, lay: &Rc<Layout>, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let scale = ((MAP_W - 16.0) / lay.width.max(1.0)).min((MAP_H - 16.0) / lay.height.max(1.0));
+        let (ox, oy) = (
+            (MAP_W - lay.width * scale) / 2.0,
+            (MAP_H - lay.height * scale) / 2.0,
+        );
+        let colored = lay.nodes.len() <= 3000;
+        let map = self.editor.map();
+        let rects: Vec<(f32, f32, f32, f32, Hsla)> = lay
+            .nodes
+            .iter()
+            .map(|n| {
+                let c = if colored {
+                    resolve_color(map, n.id, n.branch)
+                } else {
+                    hex(MUTED)
+                };
+                (
+                    ox + n.x * scale,
+                    oy + n.y * scale,
+                    (n.w * scale).max(2.0),
+                    (n.h * scale).max(1.5),
+                    c,
+                )
+            })
+            .collect();
+        let b = self.canvas_bounds.get();
+        let (vw, vh) = (f32::from(b.size.width), f32::from(b.size.height));
+        let (x0, y0, x1, y1) = self.vp.visible_rect(vw, vh);
+        let view = (
+            ox + x0 * scale,
+            oy + y0 * scale,
+            (x1 - x0) * scale,
+            (y1 - y0) * scale,
+        );
+        let (lw, lh) = (lay.width, lay.height);
+        glass()
+            .id("minimap")
+            .absolute()
+            .right(px(16.0))
+            .bottom(px(16.0))
+            .w(px(MAP_W))
+            .h(px(MAP_H))
+            .overflow_hidden()
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let b = this.canvas_bounds.get();
+                    let left = b.origin.x + b.size.width - px(16.0 + MAP_W);
+                    let top = b.origin.y + b.size.height - px(16.0 + MAP_H);
+                    let (mx, my) = (
+                        f32::from(e.position.x - left),
+                        f32::from(e.position.y - top),
+                    );
+                    let (px_, py_) = (
+                        ((mx - ox) / scale).clamp(0.0, lw),
+                        ((my - oy) / scale).clamp(0.0, lh),
+                    );
+                    let (w, h) = this.view_size(window);
+                    this.vp.pan_x = w / 2.0 - px_ * this.vp.zoom;
+                    this.vp.pan_y = h / 2.0 - py_ * this.vp.zoom;
+                    cx.notify();
+                }),
+            )
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        let o = bounds.origin;
+                        for &(x, y, w, h, c) in &rects {
+                            let q =
+                                Bounds::new(point(o.x + px(x), o.y + px(y)), size(px(w), px(h)));
+                            window.paint_quad(fill(q, c.opacity(0.85)).corner_radii(px(1.0)));
+                        }
+                        let (vx, vy, vw, vh) = view;
+                        let q =
+                            Bounds::new(point(o.x + px(vx), o.y + px(vy)), size(px(vw), px(vh)));
+                        window.paint_quad(
+                            outline(q, hex(ACCENT), BorderStyle::Solid).corner_radii(px(3.0)),
+                        );
+                    },
+                )
+                .size_full(),
+            )
+    }
+}

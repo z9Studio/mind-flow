@@ -120,6 +120,21 @@ impl Editor {
         self.edit(|m| m.rename(sel, title))
     }
 
+    pub fn set_color(&mut self, color: Option<u8>) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_color(sel, color))
+    }
+
+    pub fn set_priority(&mut self, priority: Option<u8>) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_priority(sel, priority))
+    }
+
+    pub fn set_note(&mut self, note: &str) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_note(sel, note))
+    }
+
     /// Collapses/expands the selection; does nothing for a leaf.
     pub fn toggle_collapse(&mut self) -> Result<(), CoreError> {
         let sel = self.selected;

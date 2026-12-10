@@ -8,63 +8,7 @@ use rust_i18n::t;
 use crate::primitives::{ButtonVariant, button, checkbox, radio_option};
 use crate::text_input::TextInput;
 use crate::theme::theme;
-use crate::workspace_view::{ActiveSection, WorkspaceView};
-
-/// Renders the left navigation sidebar.
-pub fn render_sidebar(
-    section: ActiveSection,
-    cx: &mut Context<'_, WorkspaceView>,
-) -> impl IntoElement {
-    let colors = theme(cx);
-    div()
-        .w(px(210.0))
-        .h_full()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .p_3()
-        .border_r_1()
-        .border_color(colors.border)
-        .bg(colors.surface)
-        .child(
-            div()
-                .px_2()
-                .py_2()
-                .text_base()
-                .text_color(colors.foreground)
-                .child(t!("app.title").into_owned()),
-        )
-        .child(
-            button(
-                "nav-map",
-                t!("sidebar.map").into_owned(),
-                ButtonVariant::Ghost,
-                section == ActiveSection::Map,
-                colors,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_section(ActiveSection::Map, cx))),
-        )
-        .child(
-            button(
-                "nav-notes",
-                t!("sidebar.notes").into_owned(),
-                ButtonVariant::Ghost,
-                section == ActiveSection::Notes,
-                colors,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_section(ActiveSection::Notes, cx))),
-        )
-        .child(
-            button(
-                "nav-settings",
-                t!("sidebar.settings").into_owned(),
-                ButtonVariant::Ghost,
-                section == ActiveSection::Settings,
-                colors,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_section(ActiveSection::Settings, cx))),
-        )
-}
+use crate::workspace_view::WorkspaceView;
 
 /// Renders the notes input bar, fuzzy search bar, and virtualized notes list.
 pub fn render_notes(
