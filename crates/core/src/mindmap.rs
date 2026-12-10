@@ -668,6 +668,6 @@ mod tests {
             vec![("x".to_owned(), 2), ("y".to_owned(), 1)]
         );
         assert_eq!(m.topics_tagged("x"), vec![a, b]);
-        assert!(m.topics_tagged("nope").is_empty());
+        assert_eq!(m.topics_tagged("nope"), Vec::<TopicId>::new());
     }
 }
