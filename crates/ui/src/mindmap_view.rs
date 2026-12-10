@@ -1,33 +1,39 @@
 //! Interactive mind map canvas: renders the laid-out tree and handles keyboard/mouse editing.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use app_core::{Dir, Editor, MindMap, NodeBox, TopicId, layout};
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable as _, Hsla,
+    AnyElement, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use rust_i18n::t;
 
+use crate::mindmap_paint::connector;
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::{ThemeColors, theme};
-
-const LINE: f32 = 1.5;
+use crate::theme::theme;
 
 /// Where keyboard focus should move on the next render (needs a `Window`, which events lack).
-enum Focus {
+pub(crate) enum Focus {
     Keep,
     Map,
     Rename,
 }
 
 pub struct MindMapView {
-    editor: Editor,
+    pub(crate) editor: Editor,
     focus_handle: FocusHandle,
-    rename: Entity<TextInput>,
-    renaming: bool,
-    want_focus: Focus,
+    pub(crate) rename: Entity<TextInput>,
+    pub(crate) renaming: bool,
+    pub(crate) want_focus: Focus,
+    /// Native file the map is saved to; `None` for a new map or one imported from `.xmind`.
+    pub(crate) path: Option<PathBuf>,
+    /// Editor revision last written to disk; `None` means the content was never saved.
+    pub(crate) saved: Option<u64>,
+    pub(crate) status: Option<String>,
+    pub(crate) confirm_discard: bool,
     _rename_sub: Subscription,
 }
 
@@ -49,6 +55,10 @@ impl MindMapView {
             rename,
             renaming: false,
             want_focus: Focus::Map,
+            path: None,
+            saved: Some(0),
+            status: None,
+            confirm_discard: false,
             _rename_sub: rename_sub,
         }
     }
@@ -107,7 +117,14 @@ impl MindMapView {
             }
             return;
         }
-        match (key, m.platform || m.control) {
+        let cmd = m.platform || m.control;
+        if !(cmd && key == "o") {
+            self.confirm_discard = false;
+        }
+        match (key, cmd) {
+            ("s", true) => self.save(m.shift, false, cx),
+            ("e", true) => self.save(true, true, cx),
+            ("o", true) => self.open(cx),
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
@@ -125,61 +142,12 @@ impl MindMapView {
         cx.notify();
     }
 
-    /// One topic box; the selected topic shows the rename input while renaming.
-    fn node_element(
-        &self,
-        n: NodeBox,
-        colors: ThemeColors,
+    pub(crate) fn on_node_click(
+        &mut self,
+        id: TopicId,
+        event: &ClickEvent,
         cx: &mut Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        let topic = self.editor.map().get(n.id)?;
-        let id = n.id;
-        let editing = id == self.editor.selected() && self.renaming;
-        let highlighted = id == self.editor.selected() && !self.renaming;
-        let body = if editing {
-            self.rename.clone().into_any_element()
-        } else if topic.collapsed && !topic.children.is_empty() {
-            format!("{} (+{})", topic.title, topic.children.len()).into_any_element()
-        } else {
-            topic.title.clone().into_any_element()
-        };
-        let (fill, text) = if highlighted {
-            (colors.accent, colors.accent_foreground)
-        } else {
-            (colors.surface, colors.foreground)
-        };
-        Some(
-            div()
-                .id(("topic", id))
-                .absolute()
-                .left(px(n.x))
-                .top(px(n.y))
-                .w(px(n.w))
-                .h(px(n.h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .rounded_lg()
-                .border_1()
-                .border_color(if id == self.editor.selected() {
-                    colors.accent
-                } else {
-                    colors.border
-                })
-                .bg(fill)
-                .text_sm()
-                .text_color(text)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                    this.on_node_click(id, event, cx);
-                }))
-                .child(body)
-                .into_any_element(),
-        )
-    }
-
-    fn on_node_click(&mut self, id: TopicId, event: &ClickEvent, cx: &mut Context<'_, Self>) {
+    ) {
         if self.renaming {
             let title = self.rename.read(cx).value().to_owned();
             self.finish_rename(Some(&title), cx);
@@ -195,30 +163,6 @@ impl MindMapView {
         };
         cx.notify();
     }
-}
-
-fn line(x: f32, y: f32, w: f32, h: f32, color: Hsla) -> AnyElement {
-    div()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .w(px(w))
-        .h(px(h))
-        .bg(color)
-        .into_any_element()
-}
-
-/// Elbow connector from the parent's right edge to the child's left edge.
-// shortcut: built from three thin divs; swap for one painted path on the canvas renderer.
-fn connector(a: NodeBox, b: NodeBox, color: Hsla) -> [AnyElement; 3] {
-    let (x1, y1) = (a.x + a.w, a.y + a.h / 2.0);
-    let (x2, y2) = (b.x, b.y + b.h / 2.0);
-    let mid = x1 + (x2 - x1) / 2.0;
-    [
-        line(x1, y1, mid - x1, LINE, color),
-        line(mid, y1.min(y2), LINE, (y2 - y1).abs() + LINE, color),
-        line(mid, y2, x2 - mid, LINE, color),
-    ]
 }
 
 impl Render for MindMapView {
@@ -280,11 +224,6 @@ impl Render for MindMapView {
                             .children(items),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(colors.muted_foreground)
-                    .child(t!("map.hint").into_owned()),
-            )
+            .child(self.footer(colors))
     }
 }

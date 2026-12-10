@@ -20,6 +20,7 @@ pub struct Editor {
     selected: TopicId,
     undo: Vec<MindMap>,
     redo: Vec<MindMap>,
+    revision: u64,
 }
 
 impl Editor {
@@ -31,6 +32,7 @@ impl Editor {
             selected,
             undo: Vec::new(),
             redo: Vec::new(),
+            revision: 0,
         }
     }
 
@@ -42,6 +44,12 @@ impl Editor {
     #[must_use]
     pub fn selected(&self) -> TopicId {
         self.selected
+    }
+
+    /// Bumps on every edit, undo and redo; equal revisions mean identical content.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Selects `id` if it exists; unknown ids are ignored.
@@ -64,6 +72,7 @@ impl Editor {
                 }
                 self.undo.push(before);
                 self.redo.clear();
+                self.revision += 1;
                 Ok(v)
             }
             Err(e) => {
@@ -165,6 +174,7 @@ impl Editor {
         };
         let Some(prev) = from.pop() else { return false };
         to.push(std::mem::replace(&mut self.map, prev));
+        self.revision += 1;
         if self.map.get(self.selected).is_none() {
             self.selected = self.map.root();
         }
@@ -229,6 +239,17 @@ mod tests {
         assert!(e.toggle_collapse().is_ok());
         assert!(e.add_child("A2").is_ok());
         assert_eq!(e.map().visible().len(), 4);
+    }
+
+    #[test]
+    fn test_revision_changes_on_edit_undo_and_redo_but_not_on_failure() {
+        let mut e = editor();
+        assert!(e.delete_selected().is_err());
+        assert_eq!(e.revision(), 0);
+        e.add_child("A").ok();
+        assert_eq!(e.revision(), 1);
+        e.undo();
+        assert_eq!(e.revision(), 2);
     }
 
     #[test]

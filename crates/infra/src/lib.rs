@@ -3,11 +3,13 @@
 pub mod config;
 pub mod db;
 pub mod logging;
+pub mod mapfile;
 pub mod runtime;
 
 pub use config::ConfigStore;
 pub use db::Database;
 pub use logging::init_logging;
+pub use mapfile::{load_map, save_map};
 pub use runtime::AsyncRuntime;
 
 const _: () = {

@@ -1,0 +1,142 @@
+//! Save, open and export for [`MindMapView`]; file I/O runs on the background executor.
+
+use std::path::{Path, PathBuf};
+
+use app_core::{Editor, MindMap};
+use app_infra::{load_map, save_map};
+use gpui::{Context, PathPromptOptions};
+use rust_i18n::t;
+
+use crate::mindmap_view::{Focus, MindMapView};
+
+fn is_xmind(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("xmind"))
+}
+
+impl MindMapView {
+    #[must_use]
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.saved != Some(self.editor.revision())
+    }
+
+    fn say(&mut self, message: String, cx: &mut Context<'_, Self>) {
+        self.status = Some(message);
+        cx.notify();
+    }
+
+    /// Cmd+S writes to the current file; with `ask` (Save As, export, or no file yet) it prompts.
+    /// Export always prompts and never changes which file the map belongs to.
+    pub(crate) fn save(&mut self, ask: bool, export: bool, cx: &mut Context<'_, Self>) {
+        if let (false, Some(path)) = (ask, self.path.clone()) {
+            self.write(path, cx);
+            return;
+        }
+        let dir = self
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let dir = dir.or_else(dirs::document_dir).unwrap_or_default();
+        let ext = if export { "xmind" } else { "nodely" };
+        let picked = cx.prompt_for_new_path(&dir, Some(&format!("{}.{ext}", t!("map.untitled"))));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut path))) = picked.await else {
+                return;
+            };
+            if path.extension().is_none() {
+                path.set_extension(ext);
+            }
+            let _ = this.update(cx, |view, cx| view.write(path, cx));
+        })
+        .detach();
+    }
+
+    fn write(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+        let map = self.editor.map().clone();
+        let revision = self.editor.revision();
+        cx.spawn(async move |this, cx| {
+            let target = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { save_map(&target, &map) })
+                .await;
+            let _ = this.update(cx, |view, cx| match result {
+                Ok(()) => {
+                    // An .xmind write is an export: keep the native file (if any) as the save target.
+                    let message = if is_xmind(&path) {
+                        t!("map.exported")
+                    } else {
+                        view.saved = Some(revision);
+                        view.path = Some(path.clone());
+                        t!("map.saved")
+                    };
+                    view.say(message.into_owned(), cx);
+                }
+                Err(err) => view.say(err.to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Opens a file. With unsaved changes the first press only warns; pressing again discards them.
+    pub(crate) fn open(&mut self, cx: &mut Context<'_, Self>) {
+        if self.is_dirty() && !self.confirm_discard {
+            self.confirm_discard = true;
+            self.say(t!("map.unsaved_warning").into_owned(), cx);
+            return;
+        }
+        self.confirm_discard = false;
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let source = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { load_map(&source) })
+                .await;
+            let _ = this.update(cx, |view, cx| view.finish_open(&path, result, cx));
+        })
+        .detach();
+    }
+
+    fn finish_open(
+        &mut self,
+        path: &Path,
+        result: Result<MindMap, app_core::CoreError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match result {
+            Ok(map) => {
+                self.editor = Editor::new(map);
+                self.want_focus = Focus::Map;
+                // An imported .xmind has no native file yet, so Cmd+S asks where to save instead of
+                // overwriting the original with a lossy export.
+                let imported = is_xmind(path);
+                self.saved = if imported { None } else { Some(0) };
+                self.path = if imported {
+                    None
+                } else {
+                    Some(path.to_path_buf())
+                };
+                let key = if imported {
+                    "map.imported"
+                } else {
+                    "map.opened"
+                };
+                self.say(t!(key).into_owned(), cx);
+            }
+            Err(err) => self.say(err.to_string(), cx),
+        }
+    }
+}
