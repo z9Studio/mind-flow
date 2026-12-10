@@ -240,6 +240,34 @@ impl MindMap {
         self.topics.values()
     }
 
+    /// Tags in use with their topic counts, most used first (ties by name).
+    #[must_use]
+    pub fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for t in self.topics.values() {
+            for g in &t.tags {
+                *counts.entry(g.as_str()).or_default() += 1;
+            }
+        }
+        let mut out: Vec<(String, usize)> =
+            counts.into_iter().map(|(g, n)| (g.to_owned(), n)).collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out
+    }
+
+    /// Shown topics carrying `tag`, in document order.
+    #[must_use]
+    pub fn topics_tagged(&self, tag: &str) -> Vec<TopicId> {
+        self.visible()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|&id| {
+                self.get(id)
+                    .is_some_and(|t| t.tags.iter().any(|g| g == tag))
+            })
+            .collect()
+    }
+
     /// True when the topic shows a chip row under it: a status, tags, or children with statuses.
     #[must_use]
     pub fn has_badges(&self, id: TopicId) -> bool {
@@ -627,5 +655,19 @@ mod tests {
         assert_eq!(MindMap::from_json(&json), Ok(m));
         let broken = json.replace("\"parent\":0", "\"parent\":2");
         assert!(MindMap::from_json(&broken).is_err());
+    }
+
+    #[test]
+    fn test_tag_counts_and_topics_tagged() {
+        let mut m = MindMap::new("Root").unwrap_or_else(|_| unreachable!());
+        let a = m.add_child(0, "A").unwrap_or_default();
+        let b = m.add_child(0, "B").unwrap_or_default();
+        assert!(m.set_tags(a, "x, y").is_ok() && m.set_tags(b, "x").is_ok());
+        assert_eq!(
+            m.tag_counts(),
+            vec![("x".to_owned(), 2), ("y".to_owned(), 1)]
+        );
+        assert_eq!(m.topics_tagged("x"), vec![a, b]);
+        assert!(m.topics_tagged("nope").is_empty());
     }
 }

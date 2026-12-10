@@ -80,7 +80,7 @@ impl WorkspaceView {
         self.save_config_async();
     }
 
-    fn open_recent(&mut self, path: &str, cx: &mut Context<'_, Self>) {
+    pub(crate) fn open_recent(&mut self, path: &str, cx: &mut Context<'_, Self>) {
         let path = PathBuf::from(path);
         if self.map_view.update(cx, |v, cx| v.open_path(path, cx)) {
             self.set_section(ActiveSection::Map, cx);

@@ -9,10 +9,7 @@ use gpui::{
 
 use crate::mindmap_paint::resolve_color;
 use crate::mindmap_view::{MindMapView, ViewMode};
-use crate::studio::{ACCENT, BRANCHES, PRIORITY, hex, muted, panel, text};
-
-const GREEN: u32 = 0x0041_c183;
-const AMBER: u32 = 0x00e3_ab3e;
+use crate::studio::{ACCENT, AMBER, BRANCHES, GREEN, PRIORITY, hex, muted, panel, text};
 
 /// A dashed boundary region in canvas-local screen pixels.
 pub(crate) struct Zone {

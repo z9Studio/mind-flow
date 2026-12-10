@@ -230,41 +230,6 @@ impl MindMapView {
             )
     }
 
-    pub(crate) fn status_pill(&self) -> Option<impl IntoElement> {
-        if self.canvas_bounds.get().size.width < px(1000.0) {
-            return None;
-        }
-        let name = self.path.as_ref().and_then(|p| p.file_name()).map_or_else(
-            || t!("map.untitled").into_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let marker = if self.is_dirty() { " •" } else { "" };
-        let status = self
-            .status
-            .as_ref()
-            .map_or_else(String::new, |s| format!("{s} · "));
-        Some(
-            div()
-                .absolute()
-                .bottom(px(16.0))
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(
-                    glass()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .text_size(px(11.0))
-                        .text_color(muted())
-                        .child(format!(
-                            "{status}{} · {name}{marker}",
-                            t!("map.hint_short", count = self.editor.map().len())
-                        )),
-                ),
-        )
-    }
-
     pub(crate) fn minimap(&self, lay: &Rc<Layout>, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let scale = ((MAP_W - 16.0) / lay.width.max(1.0)).min((MAP_H - 16.0) / lay.height.max(1.0));
         let (ox, oy) = (

@@ -44,6 +44,8 @@ pub fn dot() -> Hsla {
     pick(0x001d_2130, 0x00cc_d2e0)
 }
 
+pub const GREEN: u32 = 0x0041_c183;
+pub const AMBER: u32 = 0x00e3_ab3e;
 pub const ACCENT: u32 = 0x007c_6cf0;
 
 /// One colour per top-level branch, repeating; a topic's own `color` index overrides it.

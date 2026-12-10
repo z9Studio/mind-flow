@@ -190,6 +190,27 @@ impl MindMapView {
         lay.nodes.get(i).copied()
     }
 
+    #[must_use]
+    pub(crate) fn topic_count(&self) -> usize {
+        self.editor.map().len()
+    }
+
+    /// The last file operation's message ("Saved", "Opened", ...), if any.
+    #[must_use]
+    pub(crate) fn status_text(&self) -> Option<String> {
+        self.status.clone()
+    }
+
+    /// Selects every shown topic carrying `tag` and brings the first into view.
+    pub(crate) fn select_tag(&mut self, tag: &str, cx: &mut Context<'_, Self>) {
+        let ids = self.editor.map().topics_tagged(tag);
+        self.editor.select_many(&ids);
+        if let Some(&first) = ids.first() {
+            self.reveal(first, cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn begin_rename(&mut self, cx: &mut Context<'_, Self>) {
         self.start_rename(true, cx);
     }

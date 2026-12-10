@@ -357,6 +357,7 @@ impl Render for WorkspaceView {
                     .child(self.sidebar(cx))
                     .child(div().flex_1().min_w_0().h_full().child(content)),
             )
+            .children(self.status_bar(cx))
             .children(self.render_palette(cx))
             .when_some(self.toast.as_ref(), |el, msg| {
                 el.child(

@@ -318,6 +318,5 @@ impl MindMapView {
                 d.child(self.present_bar(cx)).child(self.filmstrip(cx))
             })
             .when(!present, |d| d.child(self.zoom_bar(cx)))
-            .when(!present, |d| d.children(self.status_pill()))
     }
 }
