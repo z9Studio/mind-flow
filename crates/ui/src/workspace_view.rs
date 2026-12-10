@@ -12,7 +12,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use crate::mindmap_view::MindMapView;
+use crate::mindmap_view::{MapEvent, MindMapView};
 use crate::panels::{render_notes, render_settings};
 use crate::studio::{bg, text};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -21,6 +21,7 @@ use crate::theme::{apply_theme, next_theme_preference, theme};
 /// Active navigation section inside the main workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveSection {
+    Home,
     Map,
     Notes,
     Settings,
@@ -28,7 +29,7 @@ pub enum ActiveSection {
 
 /// Main desktop workspace view built with pure GPUI, async SQLite CRUD, and theme persistence.
 pub struct WorkspaceView {
-    config: AppConfig,
+    pub(crate) config: AppConfig,
     config_store: ConfigStore,
     db: Database,
     runtime: AsyncRuntime,
@@ -89,6 +90,10 @@ impl WorkspaceView {
         });
 
         let map_view = cx.new(|cx| MindMapView::new(window, cx));
+        let map_sub = cx.subscribe(&map_view, |this, _, event, _| {
+            let MapEvent::Touched { path, topics } = event;
+            this.remember(path, *topics);
+        });
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
 
@@ -98,7 +103,7 @@ impl WorkspaceView {
             db,
             runtime,
             focus_handle,
-            section: ActiveSection::Map,
+            section: ActiveSection::Home,
             palette: None,
             toast: None,
             notes: Vec::new(),
@@ -107,7 +112,7 @@ impl WorkspaceView {
             map_view,
             note_input,
             search_input,
-            _subscriptions: vec![input_sub, search_sub, bounds_sub],
+            _subscriptions: vec![input_sub, search_sub, bounds_sub, map_sub],
         };
         view.refresh_notes(cx);
         view
@@ -230,7 +235,7 @@ impl WorkspaceView {
         );
     }
 
-    fn save_config_async(&self) {
+    pub(crate) fn save_config_async(&self) {
         let store = self.config_store.clone();
         let cfg = self.config.clone();
         self.runtime.spawn_blocking(move || {
@@ -271,6 +276,7 @@ impl Render for WorkspaceView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let colors = theme(cx);
         let content = match self.section {
+            ActiveSection::Home => self.render_home(cx).into_any_element(),
             ActiveSection::Map => self.map_view.clone().into_any_element(),
             ActiveSection::Notes => div()
                 .size_full()

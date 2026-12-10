@@ -48,12 +48,16 @@ impl MindMapView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .h(px(30.0))
+                        .min_h(px(if depth == 0 { 40.0 } else { 30.0 }))
+                        .py_1()
                         .pl(px(8.0 + depth as f32 * 18.0))
                         .pr_2()
                         .rounded_md()
                         .cursor_pointer()
-                        .text_sm()
+                        .when(depth == 0, |d| {
+                            d.text_base().font_weight(gpui::FontWeight::SEMIBOLD)
+                        })
+                        .when(depth != 0, gpui::Styled::text_sm)
                         .text_color(text())
                         .when(id == sel, |d| d.bg(color.opacity(0.16)))
                         .hover(|s| s.bg(text().opacity(0.05)))
@@ -70,7 +74,25 @@ impl MindMapView {
                                 })),
                         )
                         .child(div().size(px(8.0)).rounded_full().bg(color))
-                        .child(div().flex_1().truncate().child(t.title.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().truncate().child(t.title.clone()))
+                                .when_some(
+                                    t.note.lines().next().filter(|l| !l.trim().is_empty()),
+                                    |d, note| {
+                                        d.child(
+                                            div()
+                                                .truncate()
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::NORMAL)
+                                                .text_color(muted())
+                                                .child(note.to_owned()),
+                                        )
+                                    },
+                                ),
+                        )
                         .children(chip)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.editor.select(id);

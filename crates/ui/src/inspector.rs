@@ -18,6 +18,11 @@ pub(crate) struct Inspector {
 }
 
 impl Inspector {
+    /// Forgets what the fields were filled from, e.g. after the whole map was replaced.
+    pub(crate) fn reset(&mut self) {
+        self.synced = None;
+    }
+
     pub(crate) fn new(window: &mut Window, cx: &mut Context<'_, MindMapView>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
         let note = cx.new(|cx| TextareaState::new(window, cx));

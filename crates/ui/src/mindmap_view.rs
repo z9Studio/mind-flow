@@ -17,6 +17,15 @@ use rust_i18n::t;
 use crate::inspector::Inspector;
 use crate::text_input::{TextInput, TextInputEvent};
 
+/// Notifications for the owner of the editor.
+#[derive(Debug, Clone)]
+pub enum MapEvent {
+    /// A file was opened or saved; feeds the Home dashboard's recent list.
+    Touched { path: PathBuf, topics: usize },
+}
+
+impl gpui::EventEmitter<MapEvent> for MindMapView {}
+
 /// Where keyboard focus should move on the next render (needs a `Window`, which events lack).
 pub(crate) enum Focus {
     Keep,
@@ -228,6 +237,13 @@ impl MindMapView {
             ("0", true) => self.fit(cx),
             ("=" | "+", true) => self.zoom_by(1.2, window, cx),
             ("-", true) => self.zoom_by(1.0 / 1.2, window, cx),
+            ("tab", false) if matches!(self.mode, ViewMode::Outline | ViewMode::Split) => {
+                Self::report(if m.shift {
+                    self.editor.outdent_selected()
+                } else {
+                    self.editor.indent_selected()
+                });
+            }
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),

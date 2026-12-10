@@ -7,7 +7,7 @@ use app_infra::{load_map, save_map};
 use gpui::{Context, PathPromptOptions};
 use rust_i18n::t;
 
-use crate::mindmap_view::{Focus, MindMapView};
+use crate::mindmap_view::{Focus, MapEvent, MindMapView};
 
 fn is_xmind(path: &Path) -> bool {
     path.extension()
@@ -69,6 +69,11 @@ impl MindMapView {
                     } else {
                         view.saved = Some(revision);
                         view.path = Some(path.clone());
+                        let topics = view.editor.map().len();
+                        cx.emit(MapEvent::Touched {
+                            path: path.clone(),
+                            topics,
+                        });
                         t!("map.saved")
                     };
                     view.say(message.into_owned(), cx);
@@ -79,14 +84,51 @@ impl MindMapView {
         .detach();
     }
 
-    /// Opens a file. With unsaved changes the first press only warns; pressing again discards them.
-    pub(crate) fn open(&mut self, cx: &mut Context<'_, Self>) {
+    /// With unsaved changes the first call only warns (returns false); repeating it discards them.
+    pub(crate) fn discard_ok(&mut self, cx: &mut Context<'_, Self>) -> bool {
         if self.is_dirty() && !self.confirm_discard {
             self.confirm_discard = true;
             self.say(t!("map.unsaved_warning").into_owned(), cx);
-            return;
+            return false;
         }
         self.confirm_discard = false;
+        true
+    }
+
+    /// Replaces the map with a fresh one.
+    pub(crate) fn new_map(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        if !self.discard_ok(cx) {
+            return false;
+        }
+        let map = MindMap::new(&t!("map.central")).or_else(|_| MindMap::new("Central Topic"));
+        if let Ok(map) = map {
+            self.replace_map(map, None, cx);
+        }
+        true
+    }
+
+    /// Resets everything derived from the old map (layout cache, inspector, camera).
+    fn replace_map(&mut self, map: MindMap, path: Option<PathBuf>, cx: &mut Context<'_, Self>) {
+        self.editor = Editor::new(map);
+        self.cache = None;
+        self.inspector.reset();
+        self.fit_pending = true;
+        self.want_focus = Focus::Map;
+        self.saved = if path.is_some() { Some(0) } else { None };
+        self.saved = self.saved.or(if self.path.is_none() && path.is_none() {
+            Some(0)
+        } else {
+            None
+        });
+        self.path = path;
+        cx.notify();
+    }
+
+    /// Opens a file chosen in a dialog.
+    pub(crate) fn open(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.discard_ok(cx) {
+            return;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -97,9 +139,24 @@ impl MindMapView {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
+            if let Some(path) = paths.into_iter().next() {
+                let _ = this.update(cx, |view, cx| view.load(path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Opens a known path (recent files). Returns false when unsaved changes blocked it.
+    pub(crate) fn open_path(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) -> bool {
+        if !self.discard_ok(cx) {
+            return false;
+        }
+        self.load(path, cx);
+        true
+    }
+
+    fn load(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+        cx.spawn(async move |this, cx| {
             let source = path.clone();
             let result = cx
                 .background_executor()
@@ -118,23 +175,21 @@ impl MindMapView {
     ) {
         match result {
             Ok(map) => {
-                self.editor = Editor::new(map);
-                self.want_focus = Focus::Map;
+                let topics = map.len();
                 // An imported .xmind has no native file yet, so Cmd+S asks where to save instead of
                 // overwriting the original with a lossy export.
                 let imported = is_xmind(path);
-                self.saved = if imported { None } else { Some(0) };
-                self.path = if imported {
-                    None
-                } else {
-                    Some(path.to_path_buf())
-                };
+                self.replace_map(map, (!imported).then(|| path.to_path_buf()), cx);
                 let key = if imported {
                     "map.imported"
                 } else {
                     "map.opened"
                 };
                 self.say(t!(key).into_owned(), cx);
+                cx.emit(MapEvent::Touched {
+                    path: path.to_path_buf(),
+                    topics,
+                });
             }
             Err(err) => self.say(err.to_string(), cx),
         }

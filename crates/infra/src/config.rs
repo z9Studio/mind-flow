@@ -105,6 +105,12 @@ mod tests {
                 width: 1280.0,
                 height: 800.0,
             },
+            recent: vec![app_core::RecentFile {
+                path: "/m/a.mindflow".to_owned(),
+                title: "a".to_owned(),
+                topics: 3,
+                opened: 1,
+            }],
         };
 
         store.save(&cfg).expect("save config");

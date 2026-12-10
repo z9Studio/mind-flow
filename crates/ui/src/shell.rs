@@ -261,6 +261,15 @@ impl WorkspaceView {
                     )
                     .child(
                         nav_item(
+                            "nav-home",
+                            IconName::LayoutDashboard,
+                            t!("studio.nav_home").into_owned(),
+                            self.section == ActiveSection::Home,
+                        )
+                        .on_click(go(ActiveSection::Home)),
+                    )
+                    .child(
+                        nav_item(
                             "nav-map",
                             IconName::Network,
                             t!("studio.nav_maps").into_owned(),

@@ -49,6 +49,18 @@ impl WindowGeometry {
     }
 }
 
+/// A map file opened or saved recently, shown on the Home dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentFile {
+    pub path: String,
+    pub title: String,
+    pub topics: usize,
+    /// Unix seconds of the last open or save.
+    pub opened: i64,
+}
+
+const MAX_RECENT: usize = 12;
+
 /// Top-level user configuration persisted to disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -56,6 +68,16 @@ pub struct AppConfig {
     pub theme: ThemePreference,
     pub locale: String,
     pub window: WindowGeometry,
+    pub recent: Vec<RecentFile>,
+}
+
+impl AppConfig {
+    /// Puts `file` first, dropping any older entry for the same path and capping the list.
+    pub fn touch_recent(&mut self, file: RecentFile) {
+        self.recent.retain(|r| r.path != file.path);
+        self.recent.insert(0, file);
+        self.recent.truncate(MAX_RECENT);
+    }
 }
 
 impl Default for AppConfig {
@@ -64,12 +86,31 @@ impl Default for AppConfig {
             theme: ThemePreference::default(),
             locale: "en".to_owned(),
             window: WindowGeometry::default(),
+            recent: Vec::new(),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_touch_recent_dedupes_moves_to_front_and_caps() {
+        let mut c = AppConfig::default();
+        let f = |n: usize| RecentFile {
+            path: format!("/m/{n}"),
+            title: n.to_string(),
+            topics: n,
+            opened: 0,
+        };
+        for n in 0..20 {
+            c.touch_recent(f(n));
+        }
+        c.touch_recent(f(15));
+        assert_eq!(c.recent.len(), MAX_RECENT);
+        assert_eq!(c.recent[0].path, "/m/15");
+        assert_eq!(c.recent.iter().filter(|r| r.path == "/m/15").count(), 1);
+    }
+
     use super::*;
 
     #[test]

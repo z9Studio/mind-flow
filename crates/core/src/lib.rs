@@ -16,6 +16,6 @@ pub use layout::{Layout, NodeBox, layout};
 pub use mindmap::{MindMap, Topic, TopicId};
 pub use models::{MAX_TITLE_LEN, NewNote, Note};
 pub use search::fuzzy_filter;
-pub use settings::{AppConfig, ThemePreference, WindowGeometry};
+pub use settings::{AppConfig, RecentFile, ThemePreference, WindowGeometry};
 pub use time::{format_unix_timestamp, format_utc_timestamp};
 pub use viewport::Viewport;

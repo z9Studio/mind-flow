@@ -91,6 +91,16 @@ fn groups(map: &MindMap) -> Vec<(String, Vec<Entry>)> {
                 m(MapCmd::ZoomIn, "palette.zoom_in", IconName::Plus),
                 m(MapCmd::ZoomOut, "palette.zoom_out", IconName::Minus),
                 (
+                    Cmd::Section(ActiveSection::Home),
+                    t!("studio.nav_home").into_owned(),
+                    IconName::LayoutDashboard,
+                ),
+                (
+                    Cmd::Section(ActiveSection::Map),
+                    t!("palette.maps").into_owned(),
+                    IconName::Network,
+                ),
+                (
                     Cmd::Section(ActiveSection::Notes),
                     t!("palette.notes").into_owned(),
                     IconName::File,

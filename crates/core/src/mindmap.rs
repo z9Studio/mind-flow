@@ -195,6 +195,39 @@ impl MindMap {
         Ok(())
     }
 
+    /// Makes `id` the last child of its previous sibling (outline "indent").
+    pub fn indent(&mut self, id: TopicId) -> Result<(), CoreError> {
+        let parent = self.get(id).and_then(|t| t.parent).ok_or_else(|| {
+            CoreError::Validation("the central topic cannot be indented".to_owned())
+        })?;
+        let siblings = &self.get(parent).ok_or_else(|| not_found(parent))?.children;
+        let at = siblings.iter().position(|&c| c == id).unwrap_or(0);
+        let prev = at
+            .checked_sub(1)
+            .and_then(|i| siblings.get(i).copied())
+            .ok_or_else(|| {
+                CoreError::Validation("no previous sibling to indent under".to_owned())
+            })?;
+        self.move_to(id, prev, usize::MAX)?;
+        self.topic_mut(prev)?.collapsed = false;
+        Ok(())
+    }
+
+    /// Moves `id` out to just after its parent (outline "outdent").
+    pub fn outdent(&mut self, id: TopicId) -> Result<(), CoreError> {
+        let parent = self.get(id).and_then(|t| t.parent).ok_or_else(|| {
+            CoreError::Validation("the central topic cannot be outdented".to_owned())
+        })?;
+        let grand = self.get(parent).and_then(|t| t.parent).ok_or_else(|| {
+            CoreError::Validation("top-level topics cannot be outdented".to_owned())
+        })?;
+        let at = self
+            .get(grand)
+            .and_then(|g| g.children.iter().position(|&c| c == parent))
+            .map_or(usize::MAX, |i| i + 1);
+        self.move_to(id, grand, at)
+    }
+
     /// Moves `id` (with its subtree) under `new_parent` at `index` (clamped to the end).
     pub fn move_to(
         &mut self,
@@ -291,6 +324,27 @@ impl MindMap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_indent_moves_under_previous_sibling_and_outdent_reverses() {
+        let mut m = MindMap::new("r").unwrap_or_else(|_| unreachable!());
+        let a = m.add_child(0, "a").unwrap_or_default();
+        let b = m.add_child(0, "b").unwrap_or_default();
+        m.indent(b).ok();
+        assert_eq!(m.get(b).and_then(|t| t.parent), Some(a));
+        m.outdent(b).ok();
+        assert_eq!(m.get(b).and_then(|t| t.parent), Some(0));
+        assert_eq!(m.get(0).map(|t| t.children.clone()), Some(vec![a, b]));
+    }
+
+    #[test]
+    fn test_indent_and_outdent_reject_impossible_moves() {
+        let mut m = MindMap::new("r").unwrap_or_else(|_| unreachable!());
+        let a = m.add_child(0, "a").unwrap_or_default();
+        assert!(m.indent(a).is_err(), "first child has no previous sibling");
+        assert!(m.outdent(a).is_err(), "top-level cannot go above the root");
+        assert!(m.indent(0).is_err() && m.outdent(0).is_err());
+    }
+
     use super::*;
 
     fn sample() -> (MindMap, TopicId, TopicId, TopicId) {

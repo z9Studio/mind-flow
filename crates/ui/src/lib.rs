@@ -10,6 +10,7 @@
 rust_i18n::i18n!("../../assets/locales", fallback = "en");
 
 pub mod assets;
+mod home;
 pub mod i18n;
 mod inspector;
 mod mindmap_camera;

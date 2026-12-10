@@ -120,6 +120,16 @@ impl Editor {
         self.edit(|m| m.rename(sel, title))
     }
 
+    pub fn indent_selected(&mut self) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.indent(sel))
+    }
+
+    pub fn outdent_selected(&mut self) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.outdent(sel))
+    }
+
     pub fn set_color(&mut self, color: Option<u8>) -> Result<(), CoreError> {
         let sel = self.selected;
         self.edit(|m| m.set_color(sel, color))
