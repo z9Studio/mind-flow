@@ -1,0 +1,304 @@
+//! Mind map tree: topics with stable ids, edits that keep the tree valid, and JSON persistence.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{CoreError, MAX_TITLE_LEN};
+
+/// Stable identifier of a [`Topic`]; never reused within one map.
+pub type TopicId = u64;
+
+/// One node of the map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Topic {
+    pub id: TopicId,
+    pub title: String,
+    pub parent: Option<TopicId>,
+    pub children: Vec<TopicId>,
+    pub collapsed: bool,
+}
+
+/// A rooted tree of topics. All edits go through methods so the tree stays consistent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MindMap {
+    topics: BTreeMap<TopicId, Topic>,
+    root: TopicId,
+    next_id: TopicId,
+}
+
+fn clean_title(title: &str) -> Result<String, CoreError> {
+    let t = title.trim();
+    if t.is_empty() {
+        return Err(CoreError::Validation(
+            "topic title cannot be empty".to_owned(),
+        ));
+    }
+    if t.chars().count() > MAX_TITLE_LEN {
+        return Err(CoreError::Validation(format!(
+            "topic title exceeds {MAX_TITLE_LEN} characters"
+        )));
+    }
+    Ok(t.to_owned())
+}
+
+fn not_found(id: TopicId) -> CoreError {
+    CoreError::NotFound(format!("topic {id}"))
+}
+
+impl MindMap {
+    /// Creates a map holding only the central topic.
+    pub fn new(root_title: &str) -> Result<Self, CoreError> {
+        let root = Topic {
+            id: 0,
+            title: clean_title(root_title)?,
+            parent: None,
+            children: Vec::new(),
+            collapsed: false,
+        };
+        Ok(Self {
+            topics: BTreeMap::from([(0, root)]),
+            root: 0,
+            next_id: 1,
+        })
+    }
+
+    #[must_use]
+    pub fn root(&self) -> TopicId {
+        self.root
+    }
+
+    #[must_use]
+    pub fn get(&self, id: TopicId) -> Option<&Topic> {
+        self.topics.get(&id)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.topics.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.topics.is_empty()
+    }
+
+    fn topic_mut(&mut self, id: TopicId) -> Result<&mut Topic, CoreError> {
+        self.topics.get_mut(&id).ok_or_else(|| not_found(id))
+    }
+
+    /// Appends a new child under `parent`.
+    pub fn add_child(&mut self, parent: TopicId, title: &str) -> Result<TopicId, CoreError> {
+        let title = clean_title(title)?;
+        let id = self.next_id;
+        self.topic_mut(parent)?.children.push(id);
+        self.next_id += 1;
+        let topic = Topic {
+            id,
+            title,
+            parent: Some(parent),
+            children: Vec::new(),
+            collapsed: false,
+        };
+        self.topics.insert(id, topic);
+        Ok(id)
+    }
+
+    /// Inserts a new topic right after `sibling` under the same parent.
+    pub fn add_sibling(&mut self, sibling: TopicId, title: &str) -> Result<TopicId, CoreError> {
+        let parent = self
+            .get(sibling)
+            .ok_or_else(|| not_found(sibling))?
+            .parent
+            .ok_or_else(|| CoreError::Validation("the central topic has no siblings".to_owned()))?;
+        let id = self.add_child(parent, title)?;
+        let siblings = &mut self.topic_mut(parent)?.children;
+        siblings.pop();
+        let at = siblings
+            .iter()
+            .position(|&c| c == sibling)
+            .map_or(siblings.len(), |p| p + 1);
+        siblings.insert(at, id);
+        Ok(id)
+    }
+
+    pub fn rename(&mut self, id: TopicId, title: &str) -> Result<(), CoreError> {
+        let title = clean_title(title)?;
+        self.topic_mut(id)?.title = title;
+        Ok(())
+    }
+
+    pub fn toggle_collapsed(&mut self, id: TopicId) -> Result<(), CoreError> {
+        let t = self.topic_mut(id)?;
+        t.collapsed = !t.collapsed;
+        Ok(())
+    }
+
+    /// Deletes a topic and its whole subtree. The central topic cannot be removed.
+    pub fn remove(&mut self, id: TopicId) -> Result<(), CoreError> {
+        let parent = self
+            .get(id)
+            .ok_or_else(|| not_found(id))?
+            .parent
+            .ok_or_else(|| {
+                CoreError::Validation("the central topic cannot be removed".to_owned())
+            })?;
+        self.topic_mut(parent)?.children.retain(|&c| c != id);
+        let mut stack = vec![id];
+        while let Some(cur) = stack.pop() {
+            if let Some(t) = self.topics.remove(&cur) {
+                stack.extend(t.children);
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves `id` (with its subtree) under `new_parent` at `index` (clamped to the end).
+    pub fn move_to(
+        &mut self,
+        id: TopicId,
+        new_parent: TopicId,
+        index: usize,
+    ) -> Result<(), CoreError> {
+        let old_parent = self
+            .get(id)
+            .ok_or_else(|| not_found(id))?
+            .parent
+            .ok_or_else(|| CoreError::Validation("the central topic cannot be moved".to_owned()))?;
+        if !self.topics.contains_key(&new_parent) {
+            return Err(not_found(new_parent));
+        }
+        // Walking up from the target must not meet `id`, or the tree would form a cycle.
+        let mut cur = Some(new_parent);
+        while let Some(c) = cur {
+            if c == id {
+                return Err(CoreError::Validation(
+                    "cannot move a topic into its own subtree".to_owned(),
+                ));
+            }
+            cur = self.topics.get(&c).and_then(|t| t.parent);
+        }
+        self.topic_mut(old_parent)?.children.retain(|&c| c != id);
+        let kids = &mut self.topic_mut(new_parent)?.children;
+        kids.insert(index.min(kids.len()), id);
+        self.topic_mut(id)?.parent = Some(new_parent);
+        Ok(())
+    }
+
+    /// Depth-first `(id, depth)` list of topics a viewer shows: children of collapsed topics are hidden.
+    #[must_use]
+    pub fn visible(&self) -> Vec<(TopicId, usize)> {
+        let mut out = Vec::with_capacity(self.topics.len());
+        let mut stack = vec![(self.root, 0)];
+        while let Some((id, depth)) = stack.pop() {
+            let Some(t) = self.topics.get(&id) else {
+                continue;
+            };
+            out.push((id, depth));
+            if !t.collapsed {
+                stack.extend(t.children.iter().rev().map(|&c| (c, depth + 1)));
+            }
+        }
+        out
+    }
+
+    pub fn to_json(&self) -> Result<String, CoreError> {
+        serde_json::to_string(self).map_err(|e| CoreError::Storage(e.to_string()))
+    }
+
+    /// Parses and checks untrusted JSON: ids, parent links and reachability must all agree.
+    pub fn from_json(json: &str) -> Result<Self, CoreError> {
+        let map: Self =
+            serde_json::from_str(json).map_err(|e| CoreError::Storage(e.to_string()))?;
+        map.validate()?;
+        Ok(map)
+    }
+
+    fn validate(&self) -> Result<(), CoreError> {
+        let bad = |m: &str| Err(CoreError::Validation(format!("invalid mind map: {m}")));
+        match self.topics.get(&self.root) {
+            Some(r) if r.parent.is_none() => {}
+            _ => return bad("missing root"),
+        }
+        let mut seen = 0;
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            seen += 1;
+            if seen > self.topics.len() {
+                return bad("cycle");
+            }
+            let Some(t) = self.topics.get(&id) else {
+                return bad("dangling child");
+            };
+            if t.id != id || id >= self.next_id {
+                return bad("id mismatch");
+            }
+            for &c in &t.children {
+                if self.topics.get(&c).and_then(|x| x.parent) != Some(id) {
+                    return bad("parent link mismatch");
+                }
+                stack.push(c);
+            }
+        }
+        if seen != self.topics.len() {
+            return bad("unreachable topic");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> (MindMap, TopicId, TopicId, TopicId) {
+        let mut m = MindMap::new("Root").unwrap_or_else(|_| unreachable!());
+        let a = m.add_child(0, "A").unwrap_or_default();
+        let b = m.add_child(0, "B").unwrap_or_default();
+        let a1 = m.add_child(a, "A1").unwrap_or_default();
+        (m, a, b, a1)
+    }
+
+    #[test]
+    fn test_sibling_goes_right_after_target() {
+        let (mut m, a, b, _) = sample();
+        let x = m.add_sibling(a, "X");
+        assert_eq!(
+            m.get(0).map(|t| t.children.clone()),
+            x.map(|x| vec![a, x, b]).ok()
+        );
+    }
+
+    #[test]
+    fn test_remove_drops_subtree_and_keeps_root() {
+        let (mut m, a, _, a1) = sample();
+        assert!(m.remove(a).is_ok());
+        assert!(m.get(a).is_none() && m.get(a1).is_none());
+        assert!(matches!(m.remove(0), Err(CoreError::Validation(_))));
+    }
+
+    #[test]
+    fn test_move_rejects_cycle_and_moves_subtree() {
+        let (mut m, a, b, a1) = sample();
+        assert!(matches!(m.move_to(a, a1, 0), Err(CoreError::Validation(_))));
+        assert!(m.move_to(a, b, 0).is_ok());
+        assert_eq!(m.get(a).and_then(|t| t.parent), Some(b));
+        assert_eq!(m.visible().len(), 4);
+    }
+
+    #[test]
+    fn test_collapsed_hides_children() {
+        let (mut m, a, _, _) = sample();
+        assert!(m.toggle_collapsed(a).is_ok());
+        assert_eq!(m.visible().len(), 3);
+    }
+
+    #[test]
+    fn test_json_round_trip_and_rejects_corruption() {
+        let (m, _, _, _) = sample();
+        let json = m.to_json().unwrap_or_default();
+        assert_eq!(MindMap::from_json(&json), Ok(m));
+        let broken = json.replace("\"parent\":0", "\"parent\":2");
+        assert!(MindMap::from_json(&broken).is_err());
+    }
+}

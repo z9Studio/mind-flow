@@ -1,12 +1,14 @@
 //! Pure domain models, settings, and typed errors independent of UI and I/O.
 
 pub mod error;
+pub mod mindmap;
 pub mod models;
 pub mod search;
 pub mod settings;
 pub mod time;
 
 pub use error::CoreError;
+pub use mindmap::{MindMap, Topic, TopicId};
 pub use models::{MAX_TITLE_LEN, NewNote, Note};
 pub use search::fuzzy_filter;
 pub use settings::{AppConfig, ThemePreference, WindowGeometry};
