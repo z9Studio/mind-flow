@@ -10,7 +10,7 @@ use rust_i18n::t;
 
 use crate::mindmap_commands::MapCmd;
 use crate::mindmap_view::ViewMode;
-use crate::studio::{BG, hex};
+use crate::studio::bg;
 use crate::workspace_view::{ActiveSection, WorkspaceView};
 
 /// Cap on topics offered for jumping, so the palette stays instant on huge maps.
@@ -21,6 +21,7 @@ pub(crate) enum Cmd {
     View(ViewMode),
     Section(ActiveSection),
     Map(MapCmd),
+    ToggleTheme,
 }
 
 type Entry = (Cmd, String, IconName);
@@ -98,6 +99,11 @@ fn groups(map: &MindMap) -> Vec<(String, Vec<Entry>)> {
                     t!("palette.settings").into_owned(),
                     IconName::Settings,
                 ),
+                (
+                    Cmd::ToggleTheme,
+                    t!("palette.theme").into_owned(),
+                    IconName::Sun,
+                ),
             ],
         ),
         (
@@ -138,6 +144,7 @@ impl WorkspaceView {
                 self.map_view.update(cx, |m, cx| m.set_mode(mode, cx));
             }
             Cmd::Section(s) => self.set_section(s, cx),
+            Cmd::ToggleTheme => self.toggle_theme(cx),
             Cmd::Map(c) => {
                 self.set_section(ActiveSection::Map, cx);
                 self.map_view.update(cx, |m, cx| m.run(c, window, cx));
@@ -188,7 +195,7 @@ impl WorkspaceView {
                 .flex()
                 .justify_center()
                 .pt(px(96.0))
-                .bg(hex(BG).opacity(0.62))
+                .bg(bg().opacity(0.62))
                 .on_click(cx.listener(|this, _, _, cx| this.close_palette(cx)))
                 .child(
                     div()

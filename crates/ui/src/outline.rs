@@ -6,7 +6,7 @@ use gpui::{Context, div, px};
 
 use crate::mindmap_paint::resolve_color;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{LINE, MUTED, PANEL, PRIORITY, TEXT, hex};
+use crate::studio::{PRIORITY, hex, line, muted, panel, text};
 
 impl MindMapView {
     /// `wide` fills the editor (outline-only mode); otherwise it is a fixed side column.
@@ -54,13 +54,13 @@ impl MindMapView {
                         .rounded_md()
                         .cursor_pointer()
                         .text_sm()
-                        .text_color(hex(TEXT))
+                        .text_color(text())
                         .when(id == sel, |d| d.bg(color.opacity(0.16)))
-                        .hover(|s| s.bg(hex(TEXT).opacity(0.05)))
+                        .hover(|s| s.bg(text().opacity(0.05)))
                         .child(
                             div()
                                 .id(("ol-fold", id))
-                                .text_color(hex(MUTED))
+                                .text_color(muted())
                                 .child(chevron)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
@@ -87,9 +87,9 @@ impl MindMapView {
             .when(!wide, |d| d.w(px(300.0)).flex_none())
             .p_2()
             .overflow_y_scroll()
-            .bg(hex(PANEL))
+            .bg(panel())
             .border_r_1()
-            .border_color(hex(LINE))
+            .border_color(line())
             .children(rows)
     }
 }

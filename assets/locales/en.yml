@@ -84,6 +84,7 @@ palette:
   split: "Switch to Split view"
   notes: "Go to Notes"
   settings: "Go to Settings"
+  theme: "Toggle light / dark theme"
   add_child: "Add subtopic"
   add_sibling: "Add sibling topic"
   delete: "Delete topic"

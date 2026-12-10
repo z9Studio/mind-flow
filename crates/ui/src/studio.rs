@@ -1,15 +1,48 @@
 //! Design tokens of the "Studio" look: deep graphite surfaces, hairline borders, glowing branches.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gpui::{Hsla, rgb};
 
-pub const BG: u32 = 0x000a_0c10;
-pub const PANEL: u32 = 0x0011_141b;
-pub const RAISED: u32 = 0x0018_1c26;
-pub const LINE: u32 = 0x0026_2b3a;
-pub const TEXT: u32 = 0x00e8_eaf0;
-pub const MUTED: u32 = 0x008a_90a2;
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Switches the whole Studio palette; call from the main thread before re-rendering.
+pub fn set_light(light: bool) {
+    LIGHT.store(light, Ordering::Relaxed);
+}
+
+fn pick(dark: u32, light: u32) -> Hsla {
+    rgb(if LIGHT.load(Ordering::Relaxed) {
+        light
+    } else {
+        dark
+    })
+    .into()
+}
+
+pub fn bg() -> Hsla {
+    pick(0x000a_0c10, 0x00f4_f6fa)
+}
+pub fn panel() -> Hsla {
+    pick(0x0011_141b, 0x00ff_ffff)
+}
+pub fn raised() -> Hsla {
+    pick(0x0018_1c26, 0x00ee_f1f7)
+}
+pub fn line() -> Hsla {
+    pick(0x0026_2b3a, 0x00dc_e0ea)
+}
+pub fn text() -> Hsla {
+    pick(0x00e8_eaf0, 0x001c_2030)
+}
+pub fn muted() -> Hsla {
+    pick(0x008a_90a2, 0x0066_6d82)
+}
+pub fn dot() -> Hsla {
+    pick(0x001d_2130, 0x00cc_d2e0)
+}
+
 pub const ACCENT: u32 = 0x007c_6cf0;
-pub const DOT: u32 = 0x001d_2130;
 
 /// One colour per top-level branch, repeating; a topic's own `color` index overrides it.
 pub const BRANCHES: [u32; 6] = [

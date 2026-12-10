@@ -13,7 +13,7 @@ use rust_i18n::t;
 
 use crate::mindmap_paint::resolve_color;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{ACCENT, LINE, MUTED, PANEL, TEXT, hex};
+use crate::studio::{ACCENT, hex, line, muted, panel, text};
 
 const MAP_W: f32 = 200.0;
 const MAP_H: f32 = 124.0;
@@ -21,9 +21,9 @@ const MAP_H: f32 = 124.0;
 /// Frosted panel base shared by every floating control.
 pub(crate) fn glass() -> Div {
     div()
-        .bg(hex(PANEL).opacity(0.88))
+        .bg(panel().opacity(0.88))
         .border_1()
-        .border_color(hex(LINE))
+        .border_color(line())
         .rounded_xl()
         .shadow_lg()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -40,8 +40,8 @@ fn tool(id: &'static str, icon: IconName, label: impl Into<SharedString>) -> Sta
         .py_1p5()
         .rounded_lg()
         .cursor_pointer()
-        .text_color(hex(MUTED))
-        .hover(|s| s.bg(hex(TEXT).opacity(0.07)).text_color(hex(TEXT)))
+        .text_color(muted())
+        .hover(|s| s.bg(text().opacity(0.07)).text_color(text()))
         .child(Icon::new(icon).small())
         .child(div().text_size(px(10.0)).child(label.into()))
 }
@@ -52,8 +52,8 @@ pub(crate) fn icon_button(id: &'static str, icon: IconName) -> Stateful<Div> {
         .p_1p5()
         .rounded_md()
         .cursor_pointer()
-        .text_color(hex(MUTED))
-        .hover(|s| s.bg(hex(TEXT).opacity(0.07)).text_color(hex(TEXT)))
+        .text_color(muted())
+        .hover(|s| s.bg(text().opacity(0.07)).text_color(text()))
         .child(Icon::new(icon).small())
 }
 
@@ -131,7 +131,7 @@ impl MindMapView {
                 .rounded_md()
                 .text_size(px(11.0))
                 .cursor_pointer()
-                .text_color(hex(TEXT))
+                .text_color(text())
                 .hover(|s| s.bg(hex(ACCENT).opacity(0.35)))
                 .child(label)
         };
@@ -175,7 +175,7 @@ impl MindMapView {
                     .w(px(44.0))
                     .text_center()
                     .text_xs()
-                    .text_color(hex(TEXT))
+                    .text_color(text())
                     .child(pct),
             )
             .child(
@@ -186,7 +186,7 @@ impl MindMapView {
                 icon_button("z-fit", IconName::Maximize)
                     .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
             )
-            .child(div().w(px(1.0)).h(px(16.0)).mx_1().bg(hex(LINE)))
+            .child(div().w(px(1.0)).h(px(16.0)).mx_1().bg(line()))
             .child(
                 icon_button("undo", IconName::Undo2).on_click(cx.listener(|this, _, _, cx| {
                     let _ = this.editor.undo();
@@ -227,7 +227,7 @@ impl MindMapView {
                         .py_1()
                         .rounded_full()
                         .text_size(px(11.0))
-                        .text_color(hex(MUTED))
+                        .text_color(muted())
                         .child(format!(
                             "{status}{} · {name}{marker}",
                             t!("map.hint_short", count = self.editor.map().len())
@@ -251,7 +251,7 @@ impl MindMapView {
                 let c = if colored {
                     resolve_color(map, n.id, n.branch)
                 } else {
-                    hex(MUTED)
+                    muted()
                 };
                 (
                     ox + n.x * scale,

@@ -7,7 +7,7 @@ use gpui::{Context, Entity, Subscription, Window, div, px};
 use rust_i18n::t;
 
 use crate::mindmap_view::MindMapView;
-use crate::studio::{BRANCHES, LINE, MUTED, PANEL, PRIORITY, TEXT, hex};
+use crate::studio::{BRANCHES, PRIORITY, hex, line, muted, panel, text};
 
 /// Input widgets plus the topic/revision they were last filled from.
 pub(crate) struct Inspector {
@@ -41,7 +41,7 @@ impl Inspector {
 }
 
 fn label(text: String) -> impl IntoElement {
-    div().text_size(px(11.0)).text_color(hex(MUTED)).child(text)
+    div().text_size(px(11.0)).text_color(muted()).child(text)
 }
 
 impl MindMapView {
@@ -118,7 +118,7 @@ impl MindMapView {
                 .cursor_pointer()
                 .bg(hex(c))
                 .border_2()
-                .border_color(if on { hex(TEXT) } else { hex(PANEL) })
+                .border_color(if on { text() } else { panel() })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let pick = u8::try_from(i)
                         .ok()
@@ -138,8 +138,8 @@ impl MindMapView {
                 .text_size(px(11.0))
                 .cursor_pointer()
                 .border_1()
-                .border_color(if on { c } else { hex(LINE) })
-                .text_color(if on { c } else { hex(MUTED) })
+                .border_color(if on { c } else { line() })
+                .text_color(if on { c } else { muted() })
                 .bg(if on {
                     c.opacity(0.16)
                 } else {
@@ -162,10 +162,10 @@ impl MindMapView {
             .gap_4()
             .p_4()
             .overflow_y_scroll()
-            .bg(hex(PANEL))
+            .bg(panel())
             .border_l_1()
-            .border_color(hex(LINE))
-            .text_color(hex(TEXT))
+            .border_color(line())
+            .text_color(text())
             .child(
                 div()
                     .text_sm()

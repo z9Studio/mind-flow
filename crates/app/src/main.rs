@@ -51,7 +51,6 @@ fn run() -> anyhow::Result<()> {
         .with_assets(EmbeddedAssets)
         .run(move |cx| {
             gpui::init(cx);
-            gpui::component::Theme::change(gpui::component::ThemeMode::Dark, None, cx);
             apply_theme(initial_theme, cx);
 
             let bounds = Bounds::centered(

@@ -14,7 +14,7 @@ use rust_i18n::t;
 
 use crate::mindmap_view::MindMapView;
 use crate::panels::{render_notes, render_settings};
-use crate::studio::{BG, TEXT, hex};
+use crate::studio::{bg, text};
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{apply_theme, next_theme_preference, theme};
 
@@ -297,8 +297,8 @@ impl Render for WorkspaceView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(hex(BG))
-            .text_color(hex(TEXT))
+            .bg(bg())
+            .text_color(text())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let cmd_or_ctrl =
                     event.keystroke.modifiers.platform || event.keystroke.modifiers.control;

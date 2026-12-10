@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::mindmap_view::MindMapView;
-use crate::studio::{BG, DOT, PRIORITY, TEXT, hex, topic_color};
+use crate::studio::{PRIORITY, bg, dot, hex, text, topic_color};
 
 /// One visible branch segment in canvas-local screen pixels.
 struct Edge {
@@ -51,7 +51,7 @@ fn paint_scene(window: &mut Window, bounds: Bounds<Pixels>, vp: Viewport, edges:
     let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let step = 26.0 * vp.zoom;
     if step >= 9.0 && (bw / step) * (bh / step) < 5000.0 {
-        let dot = hex(DOT);
+        let dot = dot();
         let mut y = vp.pan_y.rem_euclid(step);
         while y < bh {
             let mut x = vp.pan_x.rem_euclid(step);
@@ -158,7 +158,7 @@ impl MindMapView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .bg(hex(BG))
+            .bg(bg())
             .on_scroll(cx.listener(|this, e, _, cx| this.on_scroll(e, cx)))
             .on_pinch(cx.listener(|this, e, _, cx| this.on_pinch(e, cx)))
             .on_mouse_down(
@@ -251,7 +251,7 @@ impl MindMapView {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_size(px(font))
-                .text_color(hex(TEXT))
+                .text_color(text())
                 .when(root, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e, _, cx| this.on_node_click(id, e, cx)))

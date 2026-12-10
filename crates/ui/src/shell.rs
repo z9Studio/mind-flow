@@ -7,7 +7,7 @@ use gpui::{Context, Div, Stateful, div, px};
 use rust_i18n::t;
 
 use crate::mindmap_view::ViewMode;
-use crate::studio::{ACCENT, BG, LINE, MUTED, PANEL, RAISED, TEXT, hex};
+use crate::studio::{ACCENT, bg, hex, line, muted, panel, raised, text};
 use crate::workspace_view::{ActiveSection, WorkspaceView};
 
 fn tab(id: &'static str, icon: IconName, label: String, active: bool) -> Stateful<Div> {
@@ -21,13 +21,13 @@ fn tab(id: &'static str, icon: IconName, label: String, active: bool) -> Statefu
         .rounded_lg()
         .cursor_pointer()
         .text_sm()
-        .text_color(if active { hex(TEXT) } else { hex(MUTED) })
+        .text_color(if active { text() } else { muted() })
         .when(active, |d| {
             d.bg(hex(ACCENT).opacity(0.18))
                 .border_1()
                 .border_color(hex(ACCENT).opacity(0.5))
         })
-        .when(!active, |d| d.hover(|s| s.bg(hex(TEXT).opacity(0.06))))
+        .when(!active, |d| d.hover(|s| s.bg(text().opacity(0.06))))
         .child(Icon::new(icon).small())
         .child(label)
 }
@@ -43,16 +43,16 @@ fn nav_item(id: &'static str, icon: IconName, label: String, active: bool) -> St
         .rounded_lg()
         .cursor_pointer()
         .text_sm()
-        .text_color(if active { hex(TEXT) } else { hex(MUTED) })
-        .when(active, |d| d.bg(hex(TEXT).opacity(0.08)))
-        .hover(|s| s.bg(hex(TEXT).opacity(0.05)))
+        .text_color(if active { text() } else { muted() })
+        .when(active, |d| d.bg(text().opacity(0.08)))
+        .hover(|s| s.bg(text().opacity(0.05)))
         .child(Icon::new(icon).small())
         .child(label)
 }
 
 impl WorkspaceView {
     pub(crate) fn title_bar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        TitleBar::new().bg(hex(BG)).border_color(hex(LINE)).child(
+        TitleBar::new().bg(bg()).border_color(line()).child(
             div()
                 .flex()
                 .items_center()
@@ -67,11 +67,11 @@ impl WorkspaceView {
                         .px_3()
                         .py_1()
                         .rounded_lg()
-                        .bg(hex(RAISED))
+                        .bg(raised())
                         .border_1()
-                        .border_color(hex(LINE))
+                        .border_color(line())
                         .text_sm()
-                        .text_color(hex(TEXT))
+                        .text_color(text())
                         .child(Icon::new(IconName::Network).small().text_color(hex(ACCENT)))
                         .child(t!("app.title").into_owned()),
                 )
@@ -86,11 +86,11 @@ impl WorkspaceView {
                         .py_1()
                         .rounded_lg()
                         .cursor_pointer()
-                        .bg(hex(RAISED))
+                        .bg(raised())
                         .border_1()
-                        .border_color(hex(LINE))
+                        .border_color(line())
                         .text_sm()
-                        .text_color(hex(MUTED))
+                        .text_color(muted())
                         .child(Icon::new(IconName::Search).small())
                         .child(div().flex_1().child(t!("studio.search").into_owned()))
                         .child(div().text_xs().child("Ctrl/Cmd K"))
@@ -116,8 +116,8 @@ impl WorkspaceView {
             .h(px(56.0))
             .flex_none()
             .border_b_1()
-            .border_color(hex(LINE))
-            .bg(hex(BG))
+            .border_color(line())
+            .bg(bg())
             .child(
                 div()
                     .flex()
@@ -125,13 +125,13 @@ impl WorkspaceView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(hex(TEXT))
+                            .text_color(text())
                             .child(format!("{name}{}", if dirty { " •" } else { "" })),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(hex(MUTED))
+                            .text_color(muted())
                             .child(format!("{} / {name}", t!("studio.workspace"))),
                     ),
             )
@@ -142,9 +142,9 @@ impl WorkspaceView {
                         .gap_1()
                         .p_1()
                         .rounded_xl()
-                        .bg(hex(RAISED))
+                        .bg(raised())
                         .border_1()
-                        .border_color(hex(LINE))
+                        .border_color(line())
                         .child(
                             tab(
                                 "tab-canvas",
@@ -178,6 +178,13 @@ impl WorkspaceView {
                 div()
                     .flex()
                     .gap_2()
+                    .child(
+                        Button::new("h-theme")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Sun)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
+                    )
                     .child(
                         Button::new("h-open")
                             .ghost()
@@ -214,7 +221,7 @@ impl WorkspaceView {
         let hint = |key: &str| {
             div()
                 .text_xs()
-                .text_color(hex(MUTED))
+                .text_color(muted())
                 .child(t!(key).into_owned())
         };
         div()
@@ -225,9 +232,9 @@ impl WorkspaceView {
             .flex_col()
             .justify_between()
             .p_3()
-            .bg(hex(PANEL))
+            .bg(panel())
             .border_r_1()
-            .border_color(hex(LINE))
+            .border_color(line())
             .child(
                 div()
                     .flex()
@@ -238,7 +245,7 @@ impl WorkspaceView {
                             .px_3()
                             .py_2()
                             .text_xs()
-                            .text_color(hex(MUTED))
+                            .text_color(muted())
                             .child(t!("studio.project").into_owned()),
                     )
                     .child(
@@ -276,13 +283,13 @@ impl WorkspaceView {
                     .gap_1()
                     .p_3()
                     .rounded_xl()
-                    .bg(hex(RAISED))
+                    .bg(raised())
                     .border_1()
-                    .border_color(hex(LINE))
+                    .border_color(line())
                     .child(
                         div()
                             .text_xs()
-                            .text_color(hex(TEXT))
+                            .text_color(text())
                             .child(t!("studio.shortcuts").into_owned()),
                     )
                     .child(hint("studio.sc_child"))

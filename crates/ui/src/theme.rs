@@ -74,6 +74,17 @@ pub fn apply_theme(pref: ThemePreference, cx: &mut App) {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeColors::dark(),
         },
     };
+    let light = colors.background == ThemeColors::light().background;
+    crate::studio::set_light(light);
+    gpui::component::Theme::change(
+        if light {
+            gpui::component::ThemeMode::Light
+        } else {
+            gpui::component::ThemeMode::Dark
+        },
+        None,
+        cx,
+    );
     cx.set_global(AppTheme { colors });
 }
 
