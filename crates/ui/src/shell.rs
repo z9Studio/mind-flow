@@ -179,6 +179,17 @@ impl WorkspaceView {
                     .flex()
                     .gap_2()
                     .child(
+                        Button::new("h-present")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Play)
+                            .label(t!("studio.present").into_owned())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.map_view
+                                    .update(cx, |v, cx| v.start_present(window, cx));
+                            })),
+                    )
+                    .child(
                         Button::new("h-theme")
                             .ghost()
                             .small()

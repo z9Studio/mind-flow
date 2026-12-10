@@ -86,6 +86,7 @@ fn groups(map: &MindMap) -> Vec<(String, Vec<Entry>)> {
                     t!("palette.split").into_owned(),
                     IconName::PanelLeft,
                 ),
+                m(MapCmd::Present, "palette.present", IconName::Play),
                 m(MapCmd::Fit, "palette.fit", IconName::Maximize),
                 m(MapCmd::ZoomIn, "palette.zoom_in", IconName::Plus),
                 m(MapCmd::ZoomOut, "palette.zoom_out", IconName::Minus),

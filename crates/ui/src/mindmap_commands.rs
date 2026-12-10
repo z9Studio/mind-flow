@@ -23,6 +23,7 @@ pub enum MapCmd {
     Color(u8),
     Priority(Option<u8>),
     Goto(TopicId),
+    Present,
 }
 
 impl MindMapView {
@@ -55,6 +56,7 @@ impl MindMapView {
             MapCmd::Export => self.save(true, true, cx),
             MapCmd::Color(c) => Self::report(self.editor.set_color(Some(c))),
             MapCmd::Priority(p) => Self::report(self.editor.set_priority(p)),
+            MapCmd::Present => self.start_present(window, cx),
             MapCmd::Goto(id) => {
                 self.editor.select(id);
                 self.layout();

@@ -30,6 +30,7 @@ pub enum ViewMode {
     Canvas,
     Outline,
     Split,
+    Present,
 }
 
 /// Mouse-drag panning: where the drag began and the pan at that moment.
@@ -65,6 +66,8 @@ pub struct MindMapView {
     pub(crate) mode: ViewMode,
     pub(crate) cache: Option<Cached>,
     pub(crate) inspector: Inspector,
+    pub(crate) slide: usize,
+    pub(crate) present_set: std::collections::HashSet<TopicId>,
     _rename_sub: Subscription,
 }
 
@@ -97,6 +100,8 @@ impl MindMapView {
             mode: ViewMode::Canvas,
             cache: None,
             inspector: Inspector::new(window, cx),
+            slide: 0,
+            present_set: std::collections::HashSet::new(),
             _rename_sub: rename_sub,
         }
     }
@@ -201,6 +206,17 @@ impl MindMapView {
             }
             return;
         }
+        if self.mode == ViewMode::Present {
+            match key {
+                "right" | "space" | "down" | "enter" => self.go_slide(self.slide + 1, window, cx),
+                "left" | "up" => self.go_slide(self.slide.saturating_sub(1), window, cx),
+                "escape" => self.mode = ViewMode::Canvas,
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let cmd = m.platform || m.control;
         if !(cmd && key == "o") {
             self.confirm_discard = false;
@@ -269,7 +285,8 @@ impl Render for MindMapView {
             Focus::Rename => self.rename.focus_handle(cx).focus(window, cx),
             Focus::Keep => {}
         }
-        let show_outline = self.mode != ViewMode::Canvas;
+        let present = self.mode == ViewMode::Present;
+        let show_outline = matches!(self.mode, ViewMode::Outline | ViewMode::Split);
         let show_canvas = self.mode != ViewMode::Outline;
         div()
             .id("mindmap")
@@ -281,6 +298,10 @@ impl Render for MindMapView {
             )
             .when(show_outline, |el| el.child(self.outline(!show_canvas, cx)))
             .when(show_canvas, |el| el.child(self.canvas_area(window, cx)))
-            .child(self.inspector_panel(window, cx))
+            .child(if present {
+                self.notes_panel().into_any_element()
+            } else {
+                self.inspector_panel(window, cx).into_any_element()
+            })
     }
 }

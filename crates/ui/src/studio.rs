@@ -1,5 +1,7 @@
 //! Design tokens of the "Studio" look: deep graphite surfaces, hairline borders, glowing branches.
 
+#![allow(clippy::must_use_candidate)]
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{Hsla, rgb};

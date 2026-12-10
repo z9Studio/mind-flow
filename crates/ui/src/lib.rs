@@ -17,6 +17,7 @@ mod mindmap_commands;
 mod mindmap_controls;
 mod mindmap_files;
 mod mindmap_paint;
+mod mindmap_present;
 pub mod mindmap_view;
 mod outline;
 mod palette;

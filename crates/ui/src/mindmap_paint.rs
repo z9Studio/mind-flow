@@ -99,6 +99,7 @@ impl MindMapView {
         }
         let (w, h) = self.view_size(window);
         let vp = self.vp;
+        let present = self.mode == crate::mindmap_view::ViewMode::Present;
         let (rx0, ry0, rx1, ry1) = vp.visible_rect(w, h);
         let on_screen = |n: &NodeBox| {
             n.x + n.w >= rx0 - 40.0
@@ -181,11 +182,16 @@ impl MindMapView {
             )
             .child(scene)
             .children(nodes)
-            .when_some(self.hover_bar(vp, cx), gpui::ParentElement::child)
-            .child(self.toolbar(cx))
-            .child(self.zoom_bar(cx))
-            .children(self.status_pill())
-            .child(self.minimap(&lay, cx))
+            .when(!present, |d| {
+                d.children(self.hover_bar(vp, cx))
+                    .child(self.toolbar(cx))
+                    .child(self.minimap(&lay, cx))
+            })
+            .when(present, |d| {
+                d.child(self.present_bar(cx)).child(self.filmstrip(cx))
+            })
+            .when(!present, |d| d.child(self.zoom_bar(cx)))
+            .when(!present, |d| d.children(self.status_pill()))
     }
 
     /// One topic box; the selected topic shows the rename input while renaming.
@@ -227,6 +233,15 @@ impl MindMapView {
         Some(
             div()
                 .id(("node", id))
+                .opacity(
+                    if self.mode == crate::mindmap_view::ViewMode::Present
+                        && !self.present_set.contains(&id)
+                    {
+                        0.18
+                    } else {
+                        1.0
+                    },
+                )
                 .absolute()
                 .left(px(sx))
                 .top(px(sy))
