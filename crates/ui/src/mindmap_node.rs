@@ -151,6 +151,7 @@ impl MindMapView {
         n: &NodeBox,
         vp: Viewport,
         root_cx: f32,
+        lifted: bool,
         cx: &mut Context<'_, Self>,
     ) -> Option<AnyElement> {
         let map = self.editor.map();
@@ -158,15 +159,10 @@ impl MindMapView {
         let id = n.id;
         let z = vp.zoom;
         let color = resolve_color(map, id, n.branch);
-        let selected = id == self.editor.selected();
+        let selected = self.editor.is_selected(id);
         let root = n.depth == 0;
-        let (mut sx, mut sy) = vp.to_screen(n.x, n.y);
-        let dragging = self.node_drag.filter(|d| d.moved && d.id == id);
-        if let Some(d) = dragging {
-            sx += d.cur.0 - d.from.0;
-            sy += d.cur.1 - d.from.1;
-        }
-        let drop_here = self.drop_target == Some(id);
+        let (sx, sy) = vp.to_screen(n.x, n.y);
+        let drop_here = self.drop == Some(app_core::DropAt::Into(id));
         let font = ((if root { 17.0 } else { 13.0 }) * z).max(1.0);
         let done = topic.status == Some(Status::Done);
 
@@ -229,6 +225,15 @@ impl MindMapView {
                     inset: false,
                 });
             }
+        } else if lifted {
+            // Floating above the canvas while carried.
+            shadows.push(BoxShadow {
+                color: gpui::black().opacity(0.55),
+                offset: point(px(0.0), px(10.0 * z)),
+                blur_radius: px(28.0 * z),
+                spread_radius: px(0.0),
+                inset: false,
+            });
         } else if selected || glow {
             shadows.push(BoxShadow {
                 color: color.opacity(if selected { 0.55 } else { 0.30 }),
@@ -283,8 +288,8 @@ impl MindMapView {
                 .id(("node", id))
                 .opacity(if dim {
                     0.18
-                } else if dragging.is_some() {
-                    0.7
+                } else if lifted {
+                    0.88
                 } else {
                     1.0
                 })
@@ -321,7 +326,8 @@ impl MindMapView {
                     MouseButton::Left,
                     cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.node_drag_start(id, e.position);
+                        this.node_press(id, e.modifiers, e.position);
+                        cx.notify();
                     }),
                 )
                 .on_click(cx.listener(move |this, e, _, cx| this.on_node_click(id, e, cx)))

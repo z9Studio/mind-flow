@@ -1,6 +1,7 @@
 //! Canvas rendering: dot grid and curved branches on one GPU canvas, topics as culled elements.
 
-use app_core::{MindMap, NodeBox, TopicId, Viewport};
+use app_core::layout::{BADGE_ROW, V_GAP};
+use app_core::{DropAt, MindMap, NodeBox, TopicId, Viewport};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, Hsla, MouseButton, PathBuilder, Pixels, Point, Window, canvas,
@@ -9,7 +10,7 @@ use gpui::{
 
 use crate::mindmap_node::Zone;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{bg, dot, topic_color};
+use crate::studio::{ACCENT, bg, dot, hex, topic_color};
 
 /// One visible branch segment in canvas-local screen pixels.
 struct Edge {
@@ -53,6 +54,8 @@ fn paint_scene(
     vp: Viewport,
     edges: &[Edge],
     zones: &[Zone],
+    ghosts: &[Zone],
+    guide: Option<(f32, f32, f32)>,
 ) {
     let o = bounds.origin;
     let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
@@ -73,7 +76,7 @@ fn paint_scene(
             y += step;
         }
     }
-    for z in zones {
+    for z in zones.iter().chain(ghosts) {
         crate::mindmap_node::paint_zone(window, o, z);
     }
     for e in edges {
@@ -87,6 +90,22 @@ fn paint_scene(
                 size(px(r * 2.0), px(r * 2.0)),
             );
             window.paint_quad(fill(q, e.color).corner_radii(px(r)));
+        }
+    }
+    // Insertion guide for "place beside" drops: an accent line capped with dots.
+    if let Some((x0, x1, y)) = guide {
+        let c = hex(ACCENT);
+        let line = Bounds::new(
+            point(o.x + px(x0), o.y + px(y - 1.5)),
+            size(px(x1 - x0), px(3.0)),
+        );
+        window.paint_quad(fill(line, c).corner_radii(px(1.5)));
+        for x in [x0, x1] {
+            let dot = Bounds::new(
+                point(o.x + px(x - 4.5), o.y + px(y - 4.5)),
+                size(px(9.0), px(9.0)),
+            );
+            window.paint_quad(fill(dot, c).corner_radii(px(4.5)));
         }
     }
 }
@@ -117,16 +136,42 @@ impl MindMapView {
                 && n.y + n.h >= ry0 - 40.0
                 && n.y <= ry1 + 40.0
         };
+        let lift = self.lift();
+        let off = lift.as_ref().map_or((0.0, 0.0), |l| l.offset);
+        let moving = |id: TopicId| lift.as_ref().is_some_and(|l| l.all.contains(&id));
+        // Carried topics follow the pointer, their branches stretching after them.
+        let shown: Vec<NodeBox> = lay
+            .nodes
+            .iter()
+            .map(|n| {
+                if moving(n.id) {
+                    NodeBox {
+                        x: n.x + off.0,
+                        y: n.y + off.1,
+                        ..*n
+                    }
+                } else {
+                    *n
+                }
+            })
+            .collect();
         let map = self.editor.map();
         let index = self.cache.as_ref().map(|c| &c.index);
+        // Where the carried topics would attach if dropped now.
+        let new_parent = self.drop.and_then(|at| match at {
+            DropAt::Into(t) => Some(t),
+            DropAt::Before(t) | DropAt::After(t) => map.get(t).and_then(|k| k.parent),
+        });
+        let carried_top = |id: TopicId| lift.as_ref().is_some_and(|l| l.tops.contains(&id));
 
         let edges: Vec<Edge> = lay
             .edges
             .iter()
             .filter_map(|&(p, c)| {
+                let preview = new_parent.filter(|_| carried_top(c));
                 let (a, b) = (
-                    lay.nodes.get(*index?.get(&p)?)?,
-                    lay.nodes.get(*index?.get(&c)?)?,
+                    shown.get(*index?.get(&preview.unwrap_or(p))?)?,
+                    shown.get(*index?.get(&c)?)?,
                 );
                 if !on_screen(a) && !on_screen(b) {
                     return None;
@@ -140,27 +185,74 @@ impl MindMapView {
                     a: vp.to_screen(from.0, from.1),
                     b: vp.to_screen(to.0, to.1),
                     width: (if b.depth == 1 { 3.2 } else { 2.0 }) * vp.zoom.clamp(0.5, 1.6),
-                    color: resolve_color(map, c, b.branch),
+                    color: if preview.is_some() {
+                        hex(ACCENT)
+                    } else {
+                        resolve_color(map, c, b.branch)
+                    },
                     knot: b.depth == 1,
                 })
             })
             .collect();
         let root_cx = lay.nodes.first().map_or(0.0, |r| r.x + r.w / 2.0);
-        let nodes: Vec<AnyElement> = lay
-            .nodes
+        let (still, lifted): (Vec<&NodeBox>, Vec<&NodeBox>) = shown
             .iter()
             .filter(|n| on_screen(n))
-            .filter_map(|n| self.node_element(n, vp, root_cx, cx))
+            .partition(|n| !moving(n.id));
+        let nodes: Vec<AnyElement> = still
+            .into_iter()
+            .map(|n| (n, false))
+            .chain(lifted.into_iter().map(|n| (n, true)))
+            .filter_map(|(n, up)| self.node_element(n, vp, root_cx, up, cx))
             .collect();
         let zones = self.zones(&lay, vp);
         let labels = self.zone_labels(&zones);
+        // Dashed outlines mark where the carried topics came from.
+        let ghosts: Vec<Zone> = lift.as_ref().map_or_else(Vec::new, |l| {
+            l.tops
+                .iter()
+                .filter_map(|&id| {
+                    let n = lay.nodes.get(*index?.get(&id)?)?;
+                    let (x, y) = vp.to_screen(n.x, n.y);
+                    Some(Zone {
+                        x,
+                        y,
+                        w: n.w * vp.zoom,
+                        h: n.h * vp.zoom,
+                        color: resolve_color(map, id, n.branch),
+                        title: String::new(),
+                    })
+                })
+                .collect()
+        });
+        let guide = self.drop.and_then(|at| {
+            let (t, after) = match at {
+                DropAt::Before(t) => (t, false),
+                DropAt::After(t) => (t, true),
+                DropAt::Into(_) => return None,
+            };
+            let n = lay.nodes.get(*index?.get(&t)?)?;
+            let chips = if map.has_badges(t) { BADGE_ROW } else { 0.0 };
+            let y = if after {
+                n.y + n.h + chips + V_GAP / 2.0
+            } else {
+                n.y - V_GAP / 2.0
+            };
+            let ((x0, sy), (x1, _)) = (vp.to_screen(n.x, y), vp.to_screen(n.x + n.w, y));
+            Some((x0, x1, sy))
+        });
+        let marquee = self.marquee;
+        // The quick-add bar belongs to one topic; with a group it would only cover neighbours.
+        let single = self.editor.selection().len() == 1;
         let bounds_cell = self.canvas_bounds.clone();
         let scene = canvas(
             move |bounds, _, _| {
                 bounds_cell.set(bounds);
                 bounds
             },
-            move |_, bounds, window, _| paint_scene(window, bounds, vp, &edges, &zones),
+            move |_, bounds, window, _| {
+                paint_scene(window, bounds, vp, &edges, &zones, &ghosts, guide);
+            },
         )
         .absolute()
         .size_full();
@@ -178,7 +270,11 @@ impl MindMapView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
-                    this.drag_start(e.position);
+                    if e.modifiers.shift {
+                        this.marquee_start(e.position);
+                    } else {
+                        this.drag_start(e.position);
+                    }
                     if !this.renaming {
                         this.focus_handle.focus(window, cx);
                     }
@@ -186,6 +282,7 @@ impl MindMapView {
             )
             .on_mouse_move(cx.listener(|this, e, _, cx| {
                 this.node_drag_move(e, cx);
+                this.marquee_move(e, cx);
                 this.drag_move(e, cx);
             }))
             .on_mouse_up(
@@ -199,7 +296,20 @@ impl MindMapView {
             .child(scene)
             .children(labels)
             .children(nodes)
-            .when(!present, |d| {
+            .children(marquee.map(|m| {
+                let (x, y) = (m.from.0.min(m.cur.0), m.from.1.min(m.cur.1));
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px((m.from.0 - m.cur.0).abs()))
+                    .h(px((m.from.1 - m.cur.1).abs()))
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(hex(ACCENT))
+                    .bg(hex(ACCENT).opacity(0.10))
+            }))
+            .when(!present && lift.is_none() && single, |d| {
                 d.children(self.hover_bar(vp, cx))
                     .child(self.toolbar(cx))
                     .child(self.minimap(&lay, cx))

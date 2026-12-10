@@ -1,5 +1,6 @@
 //! Editing session over a [`MindMap`]: selection, structural edits, navigation, undo/redo.
 
+use crate::mindmap::DropAt;
 use crate::{CoreError, MindMap, TopicId};
 
 /// shortcut: history keeps whole-map snapshots (fine for thousands of topics); move to
@@ -18,6 +19,8 @@ pub enum Dir {
 pub struct Editor {
     map: MindMap,
     selected: TopicId,
+    /// Further selected topics besides `selected` (the primary one the inspector shows).
+    also: Vec<TopicId>,
     undo: Vec<MindMap>,
     redo: Vec<MindMap>,
     revision: u64,
@@ -30,6 +33,7 @@ impl Editor {
         Self {
             map,
             selected,
+            also: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -52,10 +56,86 @@ impl Editor {
         self.revision
     }
 
-    /// Selects `id` if it exists; unknown ids are ignored.
+    /// Selects only `id` if it exists; unknown ids are ignored.
     pub fn select(&mut self, id: TopicId) {
         if self.map.get(id).is_some() {
             self.selected = id;
+            self.also.clear();
+        }
+    }
+
+    /// Every selected topic, primary first.
+    #[must_use]
+    pub fn selection(&self) -> Vec<TopicId> {
+        std::iter::once(self.selected)
+            .chain(self.also.iter().copied())
+            .collect()
+    }
+
+    #[must_use]
+    pub fn is_selected(&self, id: TopicId) -> bool {
+        id == self.selected || self.also.contains(&id)
+    }
+
+    /// Adds `id` to the selection (it becomes the primary one) or, if already selected, removes
+    /// it; the last remaining topic cannot be deselected.
+    pub fn toggle_select(&mut self, id: TopicId) {
+        if self.map.get(id).is_none() {
+            return;
+        }
+        if self.is_selected(id) {
+            let mut rest = self.selection();
+            rest.retain(|&t| t != id);
+            if let Some(&first) = rest.first() {
+                self.selected = first;
+                self.also = rest[1..].to_vec();
+            }
+        } else {
+            // The central topic is only the default selection: it never joins a group.
+            if self.selected != self.map.root() {
+                self.also.push(self.selected);
+            }
+            self.selected = id;
+        }
+    }
+
+    /// Selects exactly the topics of `ids` that exist; the last one becomes the primary.
+    pub fn select_many(&mut self, ids: &[TopicId]) {
+        let mut ids: Vec<TopicId> = ids
+            .iter()
+            .copied()
+            .filter(|&i| self.map.get(i).is_some())
+            .collect();
+        if let Some(primary) = ids.pop() {
+            self.selected = primary;
+            self.also = ids;
+        }
+    }
+
+    /// Puts back a selection read earlier with [`Editor::selection`] (primary first).
+    pub fn restore_selection(&mut self, sel: &[TopicId]) {
+        if let Some((&primary, rest)) = sel.split_first() {
+            self.select(primary);
+            self.also = rest
+                .iter()
+                .copied()
+                .filter(|&i| self.map.get(i).is_some())
+                .collect();
+        }
+    }
+
+    pub fn select_all(&mut self) {
+        let all: Vec<TopicId> = self.map.visible().into_iter().map(|(id, _)| id).collect();
+        self.select_many(&all);
+    }
+
+    /// Drops selected ids that no longer exist (after an edit, undo or redo).
+    fn prune_selection(&mut self) {
+        let map = &self.map;
+        self.also.retain(|&i| map.get(i).is_some());
+        if map.get(self.selected).is_none() {
+            self.selected = map.root();
+            self.also.clear();
         }
     }
 
@@ -73,6 +153,7 @@ impl Editor {
                 self.undo.push(before);
                 self.redo.clear();
                 self.revision += 1;
+                self.prune_selection();
                 Ok(v)
             }
             Err(e) => {
@@ -106,12 +187,20 @@ impl Editor {
         Ok(id)
     }
 
-    /// Deletes the selection and its subtree, then selects its parent.
+    /// Deletes every selected topic with its subtree, then selects the first one's parent.
     pub fn delete_selected(&mut self) -> Result<(), CoreError> {
-        let sel = self.selected;
-        let parent = self.map.get(sel).and_then(|t| t.parent);
-        self.edit(|m| m.remove(sel))?;
-        self.selected = parent.unwrap_or_else(|| self.map.root());
+        let ids = self.map.top_level(&self.selection());
+        let parent = ids
+            .first()
+            .and_then(|&i| self.map.get(i))
+            .and_then(|t| t.parent);
+        if ids.is_empty() {
+            return Err(CoreError::Validation(
+                "the central topic cannot be removed".to_owned(),
+            ));
+        }
+        self.edit(|m| ids.iter().try_for_each(|&id| m.remove(id)))?;
+        self.select(parent.unwrap_or_else(|| self.map.root()));
         Ok(())
     }
 
@@ -120,10 +209,10 @@ impl Editor {
         self.edit(|m| m.rename(sel, title))
     }
 
-    /// Drag-and-drop: re-parents the selected topic as the last child of `parent`.
-    pub fn move_selected_under(&mut self, parent: TopicId) -> Result<(), CoreError> {
-        let sel = self.selected;
-        self.edit(|m| m.move_to(sel, parent, usize::MAX))
+    /// Drag-and-drop: moves the whole selection (with subtrees) to `at`.
+    pub fn drop_selection(&mut self, at: DropAt) -> Result<(), CoreError> {
+        let ids = self.selection();
+        self.edit(|m| m.move_many(&ids, at))
     }
 
     pub fn indent_selected(&mut self) -> Result<(), CoreError> {
@@ -232,9 +321,7 @@ impl Editor {
         let Some(prev) = from.pop() else { return false };
         to.push(std::mem::replace(&mut self.map, prev));
         self.revision += 1;
-        if self.map.get(self.selected).is_none() {
-            self.selected = self.map.root();
-        }
+        self.prune_selection();
         true
     }
 }
@@ -320,5 +407,54 @@ mod tests {
             steps += 1;
         }
         assert_eq!(steps, HISTORY_LIMIT);
+    }
+
+    #[test]
+    fn test_multi_select_toggle_and_delete_all_selected() {
+        let mut e = editor();
+        let a = e.add_sibling("A").unwrap_or_default();
+        let b = e.add_sibling("B").unwrap_or_default();
+        let c = e.add_sibling("C").unwrap_or_default();
+        e.select(a);
+        e.toggle_select(c);
+        assert_eq!((e.selected(), e.selection()), (c, vec![c, a]));
+        e.toggle_select(c);
+        assert_eq!(e.selection(), vec![a]);
+        e.toggle_select(a);
+        assert_eq!(e.selection(), vec![a], "last topic stays selected");
+        e.select_many(&[a, c]);
+        assert!(e.delete_selected().is_ok());
+        assert_eq!(e.map().get(0).map(|t| t.children.clone()), Some(vec![b]));
+        assert!(e.undo() && e.map().len() == 4);
+    }
+
+    #[test]
+    #[allow(clippy::many_single_char_names)]
+    fn test_drop_selection_into_before_after_keeps_order_and_rejects_cycles() {
+        let mut e = editor();
+        let ids: Vec<TopicId> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|t| e.add_sibling(t).unwrap_or_default())
+            .collect();
+        let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3]);
+        let kids = |e: &Editor, p| e.map().get(p).map(|t| t.children.clone());
+        e.select_many(&[a, c]);
+        assert!(e.drop_selection(DropAt::Into(b)).is_ok());
+        assert_eq!(
+            (kids(&e, 0), kids(&e, b)),
+            (Some(vec![b, d]), Some(vec![a, c]))
+        );
+        assert!(e.drop_selection(DropAt::After(d)).is_ok());
+        assert_eq!(kids(&e, 0), Some(vec![b, d, a, c]));
+        assert!(e.drop_selection(DropAt::Before(b)).is_ok());
+        assert_eq!(kids(&e, 0), Some(vec![a, c, b, d]));
+        e.select(b);
+        assert!(e.drop_selection(DropAt::Into(b)).is_err());
+        e.select_many(&[d, 0]);
+        assert!(
+            e.drop_selection(DropAt::Into(d)).is_err(),
+            "cannot drop into itself"
+        );
+        assert_eq!(kids(&e, 0), Some(vec![a, c, b, d]));
     }
 }

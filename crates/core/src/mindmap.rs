@@ -81,6 +81,17 @@ fn not_found(id: TopicId) -> CoreError {
     CoreError::NotFound(format!("topic {id}"))
 }
 
+/// Where dragged topics land relative to a target topic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropAt {
+    /// As the last children of the target.
+    Into(TopicId),
+    /// As the siblings just before the target.
+    Before(TopicId),
+    /// As the siblings just after the target.
+    After(TopicId),
+}
+
 impl MindMap {
     /// Creates a map holding only the central topic.
     pub fn new(root_title: &str) -> Result<Self, CoreError> {
@@ -381,6 +392,81 @@ impl MindMap {
         let kids = &mut self.topic_mut(new_parent)?.children;
         kids.insert(index.min(kids.len()), id);
         self.topic_mut(id)?.parent = Some(new_parent);
+        Ok(())
+    }
+
+    /// Moves `id` next to `anchor`, as the sibling just before or after it.
+    pub fn move_beside(
+        &mut self,
+        id: TopicId,
+        anchor: TopicId,
+        after: bool,
+    ) -> Result<(), CoreError> {
+        if id == anchor {
+            return Err(CoreError::Validation(
+                "a topic cannot be placed beside itself".to_owned(),
+            ));
+        }
+        let parent = self.get(anchor).ok_or_else(|| not_found(anchor))?.parent;
+        let parent = parent
+            .ok_or_else(|| CoreError::Validation("the central topic has no siblings".to_owned()))?;
+        // Index among the siblings once `id` has been taken out (move_to inserts after removal).
+        let at = self
+            .get(parent)
+            .ok_or_else(|| not_found(parent))?
+            .children
+            .iter()
+            .filter(|&&c| c != id)
+            .position(|&c| c == anchor)
+            .unwrap_or(0);
+        self.move_to(id, parent, at + usize::from(after))
+    }
+
+    /// The topics of `ids` that are not the central topic and have no selected ancestor, in
+    /// document order: moving or deleting them carries the rest of the selection along.
+    #[must_use]
+    pub fn top_level(&self, ids: &[TopicId]) -> Vec<TopicId> {
+        let set: std::collections::HashSet<TopicId> = ids.iter().copied().collect();
+        let has_selected_ancestor = |id: TopicId| {
+            let mut cur = self.get(id).and_then(|t| t.parent);
+            while let Some(p) = cur {
+                if set.contains(&p) {
+                    return true;
+                }
+                cur = self.get(p).and_then(|t| t.parent);
+            }
+            false
+        };
+        self.visible()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|&id| set.contains(&id) && id != self.root && !has_selected_ancestor(id))
+            .collect()
+    }
+
+    /// Drops every topic of `ids` (with its subtree) at `at`, keeping their document order.
+    /// All-or-nothing is the caller's job (the editor rolls the map back on error).
+    pub fn move_many(&mut self, ids: &[TopicId], at: DropAt) -> Result<(), CoreError> {
+        let tops = self.top_level(ids);
+        if tops.is_empty() {
+            return Err(CoreError::Validation("nothing to move".to_owned()));
+        }
+        let mut last = None;
+        for id in tops {
+            match at {
+                DropAt::Into(parent) => self.move_to(id, parent, usize::MAX)?,
+                DropAt::Before(anchor) => self.move_beside(id, anchor, false)?,
+                DropAt::After(anchor) => {
+                    // Each topic lands after the previous one, so the group keeps its order.
+                    let a = last.unwrap_or(anchor);
+                    self.move_beside(id, a, true)?;
+                    last = Some(id);
+                }
+            }
+        }
+        if let DropAt::Into(parent) = at {
+            self.topic_mut(parent)?.collapsed = false;
+        }
         Ok(())
     }
 

@@ -14,7 +14,7 @@ pub mod viewport;
 pub use editor::{Dir, Editor};
 pub use error::CoreError;
 pub use layout::{Layout, NodeBox, boundary_rects, layout};
-pub use mindmap::{MAX_STYLE, MindMap, Status, Topic, TopicId};
+pub use mindmap::{DropAt, MAX_STYLE, MindMap, Status, Topic, TopicId};
 pub use models::{MAX_TITLE_LEN, NewNote, Note};
 pub use search::fuzzy_filter;
 pub use settings::{AppConfig, RecentFile, ThemePreference, WindowGeometry};

@@ -104,7 +104,7 @@ impl MindMapView {
         );
         let reassign = topic.assignee != assignee.trim();
         let retag = topic.tags.join(", ") != tags.trim();
-        let prev = self.editor.selected();
+        let prev = self.editor.selection();
         self.editor.select(id);
         if rename {
             Self::report(self.editor.rename_selected(&name));
@@ -118,7 +118,7 @@ impl MindMapView {
         if retag {
             Self::report(self.editor.set_tags(&tags));
         }
-        self.editor.select(prev);
+        self.editor.restore_selection(&prev);
         if rename || renote || reassign || retag {
             cx.notify();
         }

@@ -66,7 +66,6 @@ pub(crate) struct Drag {
 /// A topic being dragged with the mouse (canvas-local pixels).
 #[derive(Clone, Copy)]
 pub(crate) struct NodeDrag {
-    pub(crate) id: TopicId,
     pub(crate) from: (f32, f32),
     pub(crate) cur: (f32, f32),
     /// Past the click threshold, so a release is a drop rather than a click.
@@ -99,7 +98,10 @@ pub struct MindMapView {
     pub(crate) canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(crate) drag: Option<Drag>,
     pub(crate) node_drag: Option<NodeDrag>,
-    pub(crate) drop_target: Option<TopicId>,
+    pub(crate) drop: Option<app_core::DropAt>,
+    pub(crate) marquee: Option<crate::mindmap_dnd::Marquee>,
+    /// The press that began the current click already edited the selection (shift/cmd-click).
+    pub(crate) toggled: bool,
     /// Set when a drag ended so the click that follows the mouse-up is ignored.
     pub(crate) suppress_click: bool,
     pub(crate) mode: ViewMode,
@@ -137,7 +139,9 @@ impl MindMapView {
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             drag: None,
             node_drag: None,
-            drop_target: None,
+            drop: None,
+            marquee: None,
+            toggled: false,
             suppress_click: false,
             mode: ViewMode::Canvas,
             cache: None,
@@ -282,6 +286,11 @@ impl MindMapView {
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
+            ("a", true) => self.editor.select_all(),
+            ("escape", false) => {
+                self.cancel_drag();
+                self.editor.select(self.editor.selected());
+            }
             ("delete" | "backspace", false) => Self::report(self.editor.delete_selected()),
             ("space", false) => Self::report(self.editor.toggle_collapse()),
             ("up", false) => self.editor.navigate(Dir::Up),
@@ -312,7 +321,11 @@ impl MindMapView {
         event: &ClickEvent,
         cx: &mut Context<'_, Self>,
     ) {
-        if std::mem::take(&mut self.suppress_click) {
+        // GPUI delivers the node's click before the canvas sees the mouse-up, so a finished drag
+        // is recognised by the drag still being in flight.
+        let dragged = self.node_drag.is_some_and(|d| d.moved);
+        if std::mem::take(&mut self.suppress_click) || std::mem::take(&mut self.toggled) || dragged
+        {
             return;
         }
         if self.renaming {
