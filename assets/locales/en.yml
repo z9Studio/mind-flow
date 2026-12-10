@@ -1,4 +1,3 @@
-_version: 2
 app:
   title: "Rust GPUI Boilerplate"
   subtitle: "Fast, lightweight, native desktop workspace"
