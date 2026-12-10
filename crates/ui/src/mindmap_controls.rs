@@ -13,7 +13,7 @@ use rust_i18n::t;
 
 use crate::mindmap_paint::resolve_color;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{ACCENT, hex, line, muted, panel, text};
+use crate::studio::{ACCENT, asset_icon, hex, line, muted, panel, text};
 
 const MAP_W: f32 = 200.0;
 const MAP_H: f32 = 124.0;
@@ -29,7 +29,7 @@ pub(crate) fn glass() -> Div {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
-fn tool(id: &'static str, icon: IconName, label: impl Into<SharedString>) -> Stateful<Div> {
+fn tool(id: &'static str, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -59,6 +59,7 @@ pub(crate) fn icon_button(id: &'static str, icon: IconName) -> Stateful<Div> {
 
 impl MindMapView {
     pub(crate) fn toolbar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let sep = || div().w(px(1.0)).h(px(28.0)).mx_1().bg(line());
         div()
             .absolute()
             .top(px(16.0))
@@ -85,6 +86,17 @@ impl MindMapView {
                     )
                     .child(
                         tool(
+                            "tb-boundary",
+                            asset_icon("square-dashed"),
+                            t!("tool.boundary").into_owned(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            Self::report(this.editor.toggle_boundary());
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        tool(
                             "tb-fold",
                             IconName::ChevronsUpDown,
                             t!("tool.fold").into_owned(),
@@ -105,6 +117,23 @@ impl MindMapView {
                             cx.notify();
                         })),
                     )
+                    .child(sep())
+                    .child(
+                        tool(
+                            "tb-note",
+                            asset_icon("sticky-note"),
+                            t!("tool.note").into_owned(),
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.focus_field(false, window, cx)),
+                        ),
+                    )
+                    .child(
+                        tool("tb-tag", asset_icon("tag"), t!("tool.tag").into_owned()).on_click(
+                            cx.listener(|this, _, window, cx| this.focus_field(true, window, cx)),
+                        ),
+                    )
+                    .child(sep())
                     .child(
                         tool("tb-fit", IconName::Maximize, t!("tool.fit").into_owned())
                             .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),

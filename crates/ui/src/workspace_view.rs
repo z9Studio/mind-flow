@@ -27,6 +27,9 @@ pub enum ActiveSection {
     Settings,
 }
 
+/// Frames spent re-claiming keyboard focus after a section change or palette close.
+const REFOCUS_FRAMES: u8 = 8;
+
 /// Main desktop workspace view built with pure GPUI, async SQLite CRUD, and theme persistence.
 pub struct WorkspaceView {
     pub(crate) config: AppConfig,
@@ -35,6 +38,8 @@ pub struct WorkspaceView {
     runtime: AsyncRuntime,
     focus_handle: FocusHandle,
     pub(crate) section: ActiveSection,
+    /// Hand keyboard focus back to the content (canvas) on the next render.
+    refocus_frames: u8,
     pub(crate) palette: Option<Entity<CommandState>>,
     toast: Option<String>,
     notes: Vec<Note>,
@@ -104,6 +109,7 @@ impl WorkspaceView {
             runtime,
             focus_handle,
             section: ActiveSection::Home,
+            refocus_frames: REFOCUS_FRAMES,
             palette: None,
             toast: None,
             notes: Vec::new(),
@@ -127,12 +133,24 @@ impl WorkspaceView {
     /// Switches the active sidebar section.
     pub fn set_section(&mut self, section: ActiveSection, cx: &mut Context<'_, Self>) {
         self.section = section;
+        self.refocus_frames = REFOCUS_FRAMES;
+        self.focus_map_next_frame(cx);
         cx.notify();
+    }
+
+    /// The canvas applies this in its own render, once it is actually on screen.
+    fn focus_map_next_frame(&self, cx: &mut Context<'_, Self>) {
+        self.map_view.update(cx, |v, cx| {
+            v.want_focus = crate::mindmap_view::Focus::Map;
+            cx.notify();
+        });
     }
 
     /// Closes the command palette overlay.
     pub fn close_palette(&mut self, cx: &mut Context<'_, Self>) {
         self.palette = None;
+        self.refocus_frames = REFOCUS_FRAMES;
+        self.focus_map_next_frame(cx);
         cx.notify();
     }
 
@@ -273,8 +291,24 @@ impl WorkspaceView {
 }
 
 impl Render for WorkspaceView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let colors = theme(cx);
+        // The palette hands focus back to whatever had it before, a moment after it closes, so
+        // keep claiming the canvas for a few frames instead of once.
+        if self.palette.is_none() && self.refocus_frames > 0 {
+            self.refocus_frames -= 1;
+            if self.section == ActiveSection::Map {
+                let handle = self.map_view.read(cx).focus_handle.clone();
+                if !handle.contains_focused(window, cx) {
+                    handle.focus(window, cx);
+                }
+            } else {
+                self.focus_handle.focus(window, cx);
+            }
+            if self.refocus_frames > 0 {
+                window.request_animation_frame();
+            }
+        }
         let content = match self.section {
             ActiveSection::Home => self.render_home(cx).into_any_element(),
             ActiveSection::Map => self.map_view.clone().into_any_element(),
@@ -295,7 +329,6 @@ impl Render for WorkspaceView {
                 .child(render_settings(self.config.theme, cx))
                 .into_any_element(),
         };
-
         div()
             .id("workspace-root")
             .track_focus(&self.focus_handle)

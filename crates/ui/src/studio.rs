@@ -70,3 +70,8 @@ pub fn topic_color(explicit: Option<u8>, branch: usize) -> Hsla {
     let i = explicit.map_or(branch, usize::from);
     hex(BRANCHES[i % BRANCHES.len()])
 }
+
+/// An icon from this app's own `assets/icons` (Lucide, ISC) rather than gpui-kit's default set.
+pub fn asset_icon(name: &str) -> gpui::component::Icon {
+    gpui::component::Icon::empty().path(format!("icons/{name}.svg"))
+}

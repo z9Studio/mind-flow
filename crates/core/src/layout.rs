@@ -6,8 +6,13 @@ use crate::{MindMap, TopicId};
 
 pub const NODE_HEIGHT: f32 = 36.0;
 pub const ROOT_HEIGHT: f32 = 56.0;
+/// Central topic with a subtitle line and/or a completion ring.
+pub const ROOT_TALL: f32 = 104.0;
 pub const H_GAP: f32 = 56.0;
 pub const V_GAP: f32 = 12.0;
+pub const BADGE_ROW: f32 = 24.0;
+/// Extra vertical room above and below a boundary's subtree.
+pub const BOUNDARY_INSET: f32 = 16.0;
 pub const PADDING: f32 = 80.0;
 
 /// Position and size of one topic, in map coordinates (origin top-left).
@@ -30,6 +35,33 @@ pub struct Layout {
     pub edges: Vec<(TopicId, TopicId)>,
     pub width: f32,
     pub height: f32,
+}
+
+/// Bounding box `(id, x, y, w, h)` of every shown topic marked as a boundary, with its subtree.
+#[must_use]
+pub fn boundary_rects(map: &MindMap, lay: &Layout) -> Vec<(TopicId, f32, f32, f32, f32)> {
+    let at: std::collections::HashMap<TopicId, &NodeBox> =
+        lay.nodes.iter().map(|n| (n.id, n)).collect();
+    let mut out = Vec::new();
+    for n in lay
+        .nodes
+        .iter()
+        .filter(|n| map.get(n.id).is_some_and(|t| t.boundary))
+    {
+        let (mut x0, mut y0, mut x1, mut y1) = (n.x, n.y, n.x + n.w, n.y + n.h);
+        let mut stack = vec![n.id];
+        while let Some(id) = stack.pop() {
+            if let Some(b) = at.get(&id) {
+                x0 = x0.min(b.x);
+                y0 = y0.min(b.y);
+                x1 = x1.max(b.x + b.w);
+                y1 = y1.max(b.y + b.h + if map.has_badges(id) { BADGE_ROW } else { 0.0 });
+                stack.extend(map.get(id).map_or(&[][..], |t| &t.children[..]));
+            }
+        }
+        out.push((n.id, x0, y0, x1 - x0, y1 - y0));
+    }
+    out
 }
 
 /// shortcut: width is a character-count estimate, not measured text; switch to real
@@ -66,6 +98,15 @@ fn side(map: &MindMap, roots: &[(TopicId, usize)], dir: f32, anchor: f32, out: &
         stack.extend(shown(map, id).iter().rev().map(|&c| (c, depth + 1, branch)));
     }
 
+    // A boundary needs breathing room so its dashed outline clears neighbouring topics' chips.
+    let inset = |id: TopicId| {
+        if map.get(id).is_some_and(|t| t.boundary) {
+            BOUNDARY_INSET
+        } else {
+            0.0
+        }
+    };
+    let slot = |id: TopicId| NODE_HEIGHT + if map.has_badges(id) { BADGE_ROW } else { 0.0 };
     let mut band: HashMap<TopicId, f32> = HashMap::new();
     for &(id, _, _) in order.iter().rev() {
         let kids = shown(map, id);
@@ -74,7 +115,7 @@ fn side(map: &MindMap, roots: &[(TopicId, usize)], dir: f32, anchor: f32, out: &
             .map(|k| band.get(k).copied().unwrap_or(NODE_HEIGHT))
             .sum();
         let gaps = V_GAP * kids.len().saturating_sub(1) as f32;
-        band.insert(id, (total + gaps).max(NODE_HEIGHT));
+        band.insert(id, (total + gaps + 2.0 * inset(id)).max(slot(id)));
     }
     let side_height: f32 = roots
         .iter()
@@ -96,19 +137,25 @@ fn side(map: &MindMap, roots: &[(TopicId, usize)], dir: f32, anchor: f32, out: &
         else {
             continue;
         };
-        let w = node_width(&t.title) + if t.priority.is_some() { 30.0 } else { 0.0 };
+        let w = node_width(&t.title);
         let x = if dir > 0.0 { a } else { a - w };
         out.nodes.push(NodeBox {
             id,
             x,
-            y: y0 + (b - NODE_HEIGHT) / 2.0,
+            // Leaves sit at the top of their slot so the chip row hangs below; parents centre.
+            y: y0
+                + if shown(map, id).is_empty() {
+                    0.0
+                } else {
+                    (b - NODE_HEIGHT) / 2.0
+                },
             w,
             h: NODE_HEIGHT,
             depth,
             branch,
         });
         let child_edge = if dir > 0.0 { x + w + H_GAP } else { x - H_GAP };
-        let mut c = y0;
+        let mut c = y0 + inset(id);
         for &k in shown(map, id) {
             top.insert(k, c);
             edge.insert(k, child_edge);
@@ -125,13 +172,15 @@ pub fn layout(map: &MindMap) -> Layout {
     let Some(root) = map.get(map.root()) else {
         return out;
     };
-    let root_w = node_width(&root.title) * 1.3;
+    let tall = !root.note.trim().is_empty() || map.completion_percent().is_some();
+    let root_w = (node_width(&root.title) * 1.3).max(if tall { 260.0 } else { 0.0 });
+    let root_h = if tall { ROOT_TALL } else { ROOT_HEIGHT };
     out.nodes.push(NodeBox {
         id: root.id,
         x: -root_w / 2.0,
-        y: -ROOT_HEIGHT / 2.0,
+        y: -root_h / 2.0,
         w: root_w,
-        h: ROOT_HEIGHT,
+        h: root_h,
         depth: 0,
         branch: 0,
     });

@@ -21,7 +21,7 @@ impl MindMapView {
     }
 
     /// Window position -> canvas-local position.
-    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
+    pub(crate) fn local(&self, p: Point<Pixels>) -> (f32, f32) {
         let o = self.canvas_bounds.get().origin;
         (f32::from(p.x - o.x), f32::from(p.y - o.y))
     }

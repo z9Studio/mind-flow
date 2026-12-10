@@ -120,6 +120,12 @@ impl Editor {
         self.edit(|m| m.rename(sel, title))
     }
 
+    /// Drag-and-drop: re-parents the selected topic as the last child of `parent`.
+    pub fn move_selected_under(&mut self, parent: TopicId) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.move_to(sel, parent, usize::MAX))
+    }
+
     pub fn indent_selected(&mut self) -> Result<(), CoreError> {
         let sel = self.selected;
         self.edit(|m| m.indent(sel))
@@ -140,9 +146,20 @@ impl Editor {
         self.edit(|m| m.set_priority(sel, priority))
     }
 
-    pub fn set_done(&mut self, done: bool) -> Result<(), CoreError> {
+    pub fn set_status(&mut self, status: Option<crate::Status>) -> Result<(), CoreError> {
         let sel = self.selected;
-        self.edit(|m| m.set_done(sel, done))
+        self.edit(|m| m.set_status(sel, status))
+    }
+
+    pub fn toggle_boundary(&mut self) -> Result<(), CoreError> {
+        let sel = self.selected;
+        let on = self.map().get(sel).is_some_and(|t| t.boundary);
+        self.edit(|m| m.set_boundary(sel, !on))
+    }
+
+    pub fn set_style(&mut self, style: u8) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_style(sel, style))
     }
 
     pub fn set_assignee(&mut self, assignee: &str) -> Result<(), CoreError> {

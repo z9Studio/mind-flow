@@ -22,6 +22,7 @@ pub(crate) enum Cmd {
     Section(ActiveSection),
     Map(MapCmd),
     ToggleTheme,
+    Template(&'static str),
 }
 
 type Entry = (Cmd, String, IconName);
@@ -111,6 +112,11 @@ fn groups(map: &MindMap) -> Vec<(String, Vec<Entry>)> {
                     IconName::Settings,
                 ),
                 (
+                    Cmd::Template("blueprint"),
+                    t!("palette.template_blueprint").into_owned(),
+                    IconName::Network,
+                ),
+                (
                     Cmd::ToggleTheme,
                     t!("palette.theme").into_owned(),
                     IconName::Sun,
@@ -156,6 +162,14 @@ impl WorkspaceView {
             }
             Cmd::Section(s) => self.set_section(s, cx),
             Cmd::ToggleTheme => self.toggle_theme(cx),
+            Cmd::Template(id) => {
+                if self
+                    .map_view
+                    .update(cx, |v, cx| v.new_from_template(id, cx))
+                {
+                    self.set_section(ActiveSection::Map, cx);
+                }
+            }
             Cmd::Map(c) => {
                 self.set_section(ActiveSection::Map, cx);
                 self.map_view.update(cx, |m, cx| m.run(c, window, cx));

@@ -17,6 +17,20 @@ use rust_i18n::t;
 use crate::inspector::Inspector;
 use crate::text_input::{TextInput, TextInputEvent};
 
+gpui::actions!(mindflow, [AddChildTopic]);
+
+/// Key context of the canvas; bindings scoped to it outrank the component library's Tab handling.
+const KEY_CONTEXT: &str = "MindMap";
+
+/// Registers the canvas key bindings. Call once after `gpui::init`.
+pub fn init_keys(cx: &mut gpui::App) {
+    cx.bind_keys([gpui::KeyBinding::new(
+        "tab",
+        AddChildTopic,
+        Some(KEY_CONTEXT),
+    )]);
+}
+
 /// Notifications for the owner of the editor.
 #[derive(Debug, Clone)]
 pub enum MapEvent {
@@ -49,6 +63,16 @@ pub(crate) struct Drag {
     pub(crate) pan: (f32, f32),
 }
 
+/// A topic being dragged with the mouse (canvas-local pixels).
+#[derive(Clone, Copy)]
+pub(crate) struct NodeDrag {
+    pub(crate) id: TopicId,
+    pub(crate) from: (f32, f32),
+    pub(crate) cur: (f32, f32),
+    /// Past the click threshold, so a release is a drop rather than a click.
+    pub(crate) moved: bool,
+}
+
 /// Layout cached per editor revision, with an id index.
 pub(crate) struct Cached {
     revision: u64,
@@ -56,6 +80,8 @@ pub(crate) struct Cached {
     pub(crate) index: HashMap<TopicId, usize>,
 }
 
+// Independent UI-state flags (renaming, fit_pending, suppress_click, ...), not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct MindMapView {
     pub(crate) editor: Editor,
     pub(crate) focus_handle: FocusHandle,
@@ -72,6 +98,10 @@ pub struct MindMapView {
     pub(crate) fit_pending: bool,
     pub(crate) canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(crate) drag: Option<Drag>,
+    pub(crate) node_drag: Option<NodeDrag>,
+    pub(crate) drop_target: Option<TopicId>,
+    /// Set when a drag ended so the click that follows the mouse-up is ignored.
+    pub(crate) suppress_click: bool,
     pub(crate) mode: ViewMode,
     pub(crate) cache: Option<Cached>,
     pub(crate) inspector: Inspector,
@@ -106,6 +136,9 @@ impl MindMapView {
             fit_pending: true,
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             drag: None,
+            node_drag: None,
+            drop_target: None,
+            suppress_click: false,
             mode: ViewMode::Canvas,
             cache: None,
             inspector: Inspector::new(window, cx),
@@ -154,10 +187,17 @@ impl MindMapView {
     }
 
     pub(crate) fn begin_rename(&mut self, cx: &mut Context<'_, Self>) {
+        self.start_rename(true, cx);
+    }
+
+    /// `prefill` loads the current title; a fresh topic starts empty so typing replaces its
+    /// default name (a blank commit keeps it, because the model ignores blank titles).
+    fn start_rename(&mut self, prefill: bool, cx: &mut Context<'_, Self>) {
         let title = self
             .editor
             .map()
             .get(self.editor.selected())
+            .filter(|_| prefill)
             .map(|t| t.title.clone());
         self.rename.update(cx, |input, cx| {
             input.set_value(title.unwrap_or_default(), cx);
@@ -194,7 +234,7 @@ impl MindMapView {
         };
         match added {
             Ok(id) => {
-                self.begin_rename(cx);
+                self.start_rename(false, cx);
                 self.reveal(id, cx);
             }
             Err(err) => tracing::debug!(%err, "mind map edit rejected"),
@@ -237,13 +277,8 @@ impl MindMapView {
             ("0", true) => self.fit(cx),
             ("=" | "+", true) => self.zoom_by(1.2, window, cx),
             ("-", true) => self.zoom_by(1.0 / 1.2, window, cx),
-            ("tab", false) if matches!(self.mode, ViewMode::Outline | ViewMode::Split) => {
-                Self::report(if m.shift {
-                    self.editor.outdent_selected()
-                } else {
-                    self.editor.indent_selected()
-                });
-            }
+            ("]", true) => Self::report(self.editor.indent_selected()),
+            ("[", true) => Self::report(self.editor.outdent_selected()),
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
@@ -277,6 +312,9 @@ impl MindMapView {
         event: &ClickEvent,
         cx: &mut Context<'_, Self>,
     ) {
+        if std::mem::take(&mut self.suppress_click) {
+            return;
+        }
         if self.renaming {
             let title = self.rename.read(cx).value().to_owned();
             self.finish_rename(Some(&title), cx);
@@ -306,7 +344,19 @@ impl Render for MindMapView {
         let show_canvas = self.mode != ViewMode::Outline;
         div()
             .id("mindmap")
+            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &AddChildTopic, window, cx| {
+                // Only when the canvas itself has focus; inputs inside keep Tab for focus moves.
+                if this.renaming || !this.focus_handle.is_focused(window) {
+                    cx.propagate();
+                    return;
+                }
+                this.add_and_rename(true, cx);
+                let sel = this.editor.selected();
+                this.reveal(sel, cx);
+                cx.notify();
+            }))
             .size_full()
             .flex()
             .on_key_down(

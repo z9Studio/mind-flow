@@ -1,13 +1,13 @@
 //! Right-hand node inspector: name, colour, priority and note of the selected topic.
 
-use app_core::TopicId;
+use app_core::{MAX_STYLE, Status, TopicId};
 use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui::prelude::*;
 use gpui::{Context, Entity, Subscription, Window, div, px};
 use rust_i18n::t;
 
 use crate::mindmap_view::MindMapView;
-use crate::studio::{BRANCHES, PRIORITY, hex, line, muted, panel, text};
+use crate::studio::{ACCENT, BRANCHES, PRIORITY, hex, line, muted, panel, text};
 
 /// Input widgets plus the topic/revision they were last filled from.
 pub(crate) struct Inspector {
@@ -70,6 +70,21 @@ fn label(text: String) -> impl IntoElement {
 }
 
 impl MindMapView {
+    /// Moves keyboard focus to the Tags or Note field (toolbar "Tag" / "Note").
+    pub(crate) fn focus_field(
+        &mut self,
+        tags: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.sync_inspector(window, cx);
+        if tags {
+            self.inspector.tags.update(cx, |s, cx| s.focus(window, cx));
+        } else {
+            self.inspector.note.update(cx, |s, cx| s.focus(window, cx));
+        }
+    }
+
     /// Writes the inspector fields back to the topic they were filled from.
     /// Targets the synced topic, not the selection, because blur fires after a click moved it.
     pub(crate) fn commit_inspector(&mut self, cx: &mut Context<'_, Self>) {
@@ -145,33 +160,94 @@ impl MindMapView {
     ) -> impl IntoElement {
         self.sync_inspector(window, cx);
         let sel = self.editor.selected();
-        let (color, priority, kids, done) = self
+        let (color, priority, kids, status, style) = self
             .editor
             .map()
             .get(sel)
-            .map_or((None, None, 0, false), |t| {
-                (t.color, t.priority, t.children.len(), t.done)
+            .map_or((None, None, 0, None, 0), |t| {
+                (t.color, t.priority, t.children.len(), t.status, t.style)
             });
-        let done_chip = div()
-            .id("done")
+        let status_btn = |i: usize, st: Option<Status>, label: String, c: u32| {
+            let on = status == st;
+            let c = hex(c);
+            div()
+                .id(("status", i))
+                .flex_1()
+                .py_1()
+                .rounded_md()
+                .text_center()
+                .text_size(px(11.0))
+                .cursor_pointer()
+                .border_1()
+                .border_color(if on { c } else { line() })
+                .text_color(if on { c } else { muted() })
+                .bg(if on {
+                    c.opacity(0.16)
+                } else {
+                    gpui::transparent_black()
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    Self::report(this.editor.set_status(if on { None } else { st }));
+                    cx.notify();
+                }))
+        };
+        let statuses = div()
             .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .cursor_pointer()
-            .border_1()
-            .border_color(if done { hex(0x0041_c183) } else { line() })
-            .text_sm()
-            .text_color(if done { hex(0x0041_c183) } else { muted() })
-            .child(if done { "☑" } else { "☐" })
-            .child(t!("inspector.done").into_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                Self::report(this.editor.set_done(!done));
-                cx.notify();
-            }));
-
+            .gap_1p5()
+            .child(status_btn(
+                0,
+                Some(Status::Todo),
+                t!("inspector.todo").into_owned(),
+                0x008a_90a2,
+            ))
+            .child(status_btn(
+                1,
+                Some(Status::InProgress),
+                t!("inspector.progress").into_owned(),
+                0x00e3_ab3e,
+            ))
+            .child(status_btn(
+                2,
+                Some(Status::Done),
+                t!("inspector.done").into_owned(),
+                0x0041_c183,
+            ));
+        // Four style presets, drawn as tiny previews of the node look they apply.
+        let presets = (0u8..=MAX_STYLE).map(|i| {
+            let on = style == i;
+            let c = hex(ACCENT);
+            let (bd, bgc) = match i {
+                1 => (c, c.opacity(0.18)),
+                2 => (c, c.opacity(0.85)),
+                3 => (gpui::transparent_black(), c.opacity(0.25)),
+                _ => (c.opacity(0.8), c.opacity(0.08)),
+            };
+            div()
+                .id(("preset", usize::from(i)))
+                .flex_1()
+                .h(px(40.0))
+                .rounded_lg()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(if on { text() } else { line() })
+                .child(
+                    div()
+                        .w(px(30.0))
+                        .h(px(16.0))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(bd)
+                        .bg(bgc),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    Self::report(this.editor.set_style(i));
+                    cx.notify();
+                }))
+        });
         let swatches = BRANCHES.iter().enumerate().map(|(i, &c)| {
             let on = color == u8::try_from(i).ok();
             div()
@@ -243,7 +319,14 @@ impl MindMapView {
                     .child(label(t!("inspector.name").into_owned()))
                     .child(Input::new(&self.inspector.name)),
             )
-            .child(done_chip)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.status").into_owned()))
+                    .child(statuses),
+            )
             .child(
                 div()
                     .flex()
@@ -275,6 +358,14 @@ impl MindMapView {
                     .gap_1p5()
                     .child(label(t!("inspector.priority").into_owned()))
                     .child(div().flex().gap_1p5().children(chips)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.presets").into_owned()))
+                    .child(div().flex().gap_1p5().children(presets)),
             )
             .child(
                 div()

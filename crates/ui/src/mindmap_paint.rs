@@ -3,12 +3,13 @@
 use app_core::{MindMap, NodeBox, TopicId, Viewport};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, BoxShadow, Context, FontWeight, Hsla, MouseButton, PathBuilder, Pixels,
-    Point, Window, canvas, div, fill, point, px, size,
+    AnyElement, Bounds, Context, Hsla, MouseButton, PathBuilder, Pixels, Point, Window, canvas,
+    div, fill, point, px, size,
 };
 
+use crate::mindmap_node::Zone;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{PRIORITY, bg, dot, hex, text, topic_color};
+use crate::studio::{bg, dot, topic_color};
 
 /// One visible branch segment in canvas-local screen pixels.
 struct Edge {
@@ -46,7 +47,13 @@ fn stroke(window: &mut Window, o: Point<Pixels>, e: &Edge, width: f32, color: Hs
     }
 }
 
-fn paint_scene(window: &mut Window, bounds: Bounds<Pixels>, vp: Viewport, edges: &[Edge]) {
+fn paint_scene(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    vp: Viewport,
+    edges: &[Edge],
+    zones: &[Zone],
+) {
     let o = bounds.origin;
     let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let step = 26.0 * vp.zoom;
@@ -65,6 +72,9 @@ fn paint_scene(window: &mut Window, bounds: Bounds<Pixels>, vp: Viewport, edges:
             }
             y += step;
         }
+    }
+    for z in zones {
+        crate::mindmap_node::paint_zone(window, o, z);
     }
     for e in edges {
         stroke(window, o, e, e.width * 4.0, e.color.opacity(0.10));
@@ -135,19 +145,22 @@ impl MindMapView {
                 })
             })
             .collect();
+        let root_cx = lay.nodes.first().map_or(0.0, |r| r.x + r.w / 2.0);
         let nodes: Vec<AnyElement> = lay
             .nodes
             .iter()
             .filter(|n| on_screen(n))
-            .filter_map(|n| self.node_element(n, vp, cx))
+            .filter_map(|n| self.node_element(n, vp, root_cx, cx))
             .collect();
+        let zones = self.zones(&lay, vp);
+        let labels = self.zone_labels(&zones);
         let bounds_cell = self.canvas_bounds.clone();
         let scene = canvas(
             move |bounds, _, _| {
                 bounds_cell.set(bounds);
                 bounds
             },
-            move |_, bounds, window, _| paint_scene(window, bounds, vp, &edges),
+            move |_, bounds, window, _| paint_scene(window, bounds, vp, &edges, &zones),
         )
         .absolute()
         .size_full();
@@ -171,16 +184,20 @@ impl MindMapView {
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e, _, cx| this.drag_move(e, cx)))
+            .on_mouse_move(cx.listener(|this, e, _, cx| {
+                this.node_drag_move(e, cx);
+                this.drag_move(e, cx);
+            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.drag = None),
+                cx.listener(|this, _, _, cx| this.node_drag_end(cx)),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.drag = None),
+                cx.listener(|this, _, _, cx| this.node_drag_end(cx)),
             )
             .child(scene)
+            .children(labels)
             .children(nodes)
             .when(!present, |d| {
                 d.children(self.hover_bar(vp, cx))
@@ -192,96 +209,5 @@ impl MindMapView {
             })
             .when(!present, |d| d.child(self.zoom_bar(cx)))
             .when(!present, |d| d.children(self.status_pill()))
-    }
-
-    /// One topic box; the selected topic shows the rename input while renaming.
-    fn node_element(
-        &self,
-        n: &NodeBox,
-        vp: Viewport,
-        cx: &mut Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        let topic = self.editor.map().get(n.id)?;
-        let id = n.id;
-        let z = vp.zoom;
-        let color = resolve_color(self.editor.map(), id, n.branch);
-        let selected = id == self.editor.selected();
-        let root = n.depth == 0;
-        let (sx, sy) = vp.to_screen(n.x, n.y);
-        let font = ((if root { 16.0 } else { 13.0 }) * z).max(1.0);
-        let body = if selected && self.renaming {
-            self.rename.clone().into_any_element()
-        } else {
-            let chip = topic.priority.map(|p| {
-                div()
-                    .px(px(5.0 * z))
-                    .rounded(px(4.0 * z))
-                    .text_size(px((10.0 * z).max(1.0)))
-                    .bg(hex(PRIORITY[usize::from(p) % PRIORITY.len()]).opacity(0.22))
-                    .text_color(hex(PRIORITY[usize::from(p) % PRIORITY.len()]))
-                    .child(format!("P{p}"))
-            });
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0 * z))
-                .children(chip)
-                .child(topic.title.clone())
-                .into_any_element()
-        };
-        let kids = (topic.collapsed && !topic.children.is_empty()).then_some(topic.children.len());
-        Some(
-            div()
-                .id(("node", id))
-                .opacity(
-                    if self.mode == crate::mindmap_view::ViewMode::Present
-                        && !self.present_set.contains(&id)
-                    {
-                        0.18
-                    } else {
-                        1.0
-                    },
-                )
-                .absolute()
-                .left(px(sx))
-                .top(px(sy))
-                .w(px(n.w * z))
-                .h(px(n.h * z))
-                .rounded(px((if root { 14.0 } else { 10.0 }) * z))
-                .border_1()
-                .border_color(color.opacity(if selected { 1.0 } else { 0.55 }))
-                .bg(color.opacity(if root { 0.22 } else { 0.12 }))
-                .when(selected, |d| {
-                    d.shadow(vec![BoxShadow {
-                        color: color.opacity(0.5),
-                        offset: point(px(0.0), px(0.0)),
-                        blur_radius: px(22.0),
-                        spread_radius: px(1.0),
-                        inset: false,
-                    }])
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(font))
-                .text_color(text())
-                .when(root, |d| d.font_weight(FontWeight::SEMIBOLD))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, e, _, cx| this.on_node_click(id, e, cx)))
-                .child(body)
-                .when_some(kids, |d, count| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .right(px(4.0 * z))
-                            .text_size(px((10.0 * z).max(1.0)))
-                            .text_color(color)
-                            .child(format!("+{count}")),
-                    )
-                })
-                .into_any_element(),
-        )
     }
 }

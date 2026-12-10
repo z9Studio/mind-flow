@@ -16,7 +16,9 @@ mod inspector;
 mod mindmap_camera;
 mod mindmap_commands;
 mod mindmap_controls;
+mod mindmap_dnd;
 mod mindmap_files;
+mod mindmap_node;
 mod mindmap_paint;
 mod mindmap_present;
 pub mod mindmap_view;
@@ -32,5 +34,6 @@ pub mod workspace_view;
 
 pub use assets::EmbeddedAssets;
 pub use i18n::init_i18n;
+pub use mindmap_view::init_keys;
 pub use theme::apply_theme;
 pub use workspace_view::WorkspaceView;

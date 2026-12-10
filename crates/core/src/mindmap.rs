@@ -25,15 +25,29 @@ pub struct Topic {
     pub priority: Option<u8>,
     #[serde(default)]
     pub note: String,
-    /// Task completion checkbox.
     #[serde(default)]
-    pub done: bool,
+    pub status: Option<Status>,
+    /// Draws a dashed region around this topic and its subtree.
+    #[serde(default)]
+    pub boundary: bool,
+    /// Node style preset, 0..=[`MAX_STYLE`].
+    #[serde(default)]
+    pub style: u8,
     #[serde(default)]
     pub assignee: String,
     #[serde(default)]
     pub tags: Vec<String>,
 }
 
+/// Task state of a topic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Status {
+    Todo,
+    InProgress,
+    Done,
+}
+
+pub const MAX_STYLE: u8 = 3;
 pub const MAX_PRIORITY: u8 = 3;
 pub const MAX_NOTE_LEN: usize = 10_000;
 pub const MAX_ASSIGNEE_LEN: usize = 60;
@@ -79,7 +93,9 @@ impl MindMap {
             color: None,
             priority: None,
             note: String::new(),
-            done: false,
+            status: None,
+            boundary: false,
+            style: 0,
             assignee: String::new(),
             tags: Vec::new(),
         };
@@ -129,7 +145,9 @@ impl MindMap {
             color: None,
             priority: None,
             note: String::new(),
-            done: false,
+            status: None,
+            boundary: false,
+            style: 0,
             assignee: String::new(),
             tags: Vec::new(),
         };
@@ -186,9 +204,65 @@ impl MindMap {
         Ok(())
     }
 
-    pub fn set_done(&mut self, id: TopicId, done: bool) -> Result<(), CoreError> {
-        self.topic_mut(id)?.done = done;
+    pub fn set_status(&mut self, id: TopicId, status: Option<Status>) -> Result<(), CoreError> {
+        self.topic_mut(id)?.status = status;
         Ok(())
+    }
+
+    pub fn set_boundary(&mut self, id: TopicId, on: bool) -> Result<(), CoreError> {
+        self.topic_mut(id)?.boundary = on;
+        Ok(())
+    }
+
+    pub fn set_style(&mut self, id: TopicId, style: u8) -> Result<(), CoreError> {
+        if style > MAX_STYLE {
+            return Err(CoreError::Validation(format!(
+                "style must be 0..={MAX_STYLE}"
+            )));
+        }
+        self.topic_mut(id)?.style = style;
+        Ok(())
+    }
+
+    /// Every topic, in id order.
+    pub fn topics_iter(&self) -> impl Iterator<Item = &Topic> {
+        self.topics.values()
+    }
+
+    /// True when the topic shows a chip row under it: a status, tags, or children with statuses.
+    #[must_use]
+    pub fn has_badges(&self, id: TopicId) -> bool {
+        self.get(id).is_some_and(|t| {
+            t.status.is_some()
+                || !t.tags.is_empty()
+                || t.children
+                    .iter()
+                    .any(|&c| self.get(c).is_some_and(|k| k.status.is_some()))
+        })
+    }
+
+    /// (done, total) over the direct children of `id`.
+    #[must_use]
+    pub fn child_progress(&self, id: TopicId) -> (usize, usize) {
+        let kids = self.get(id).map_or(&[][..], |t| &t.children[..]);
+        let done = kids
+            .iter()
+            .filter(|&&c| self.get(c).is_some_and(|t| t.status == Some(Status::Done)))
+            .count();
+        (done, kids.len())
+    }
+
+    /// Whole-map completion: percent of topics that carry a status and are done; `None` if none do.
+    #[must_use]
+    pub fn completion_percent(&self) -> Option<u32> {
+        let (mut done, mut total) = (0u32, 0u32);
+        for t in self.topics.values() {
+            if let Some(st) = t.status {
+                total += 1;
+                done += u32::from(st == Status::Done);
+            }
+        }
+        (total > 0).then(|| done * 100 / total)
     }
 
     pub fn set_assignee(&mut self, id: TopicId, assignee: &str) -> Result<(), CoreError> {
@@ -384,8 +458,13 @@ mod tests {
         );
         assert!(m.set_tags(0, &"x".repeat(25)).is_err());
         assert!(m.set_assignee(0, &"y".repeat(61)).is_err());
-        m.set_done(0, true).ok();
-        assert!(m.get(0).is_some_and(|t| t.done));
+        m.set_status(0, Some(Status::Done)).ok();
+        assert_eq!(m.completion_percent(), Some(100));
+        let kid = m.add_child(0, "k").unwrap_or_default();
+        m.set_status(kid, Some(Status::InProgress)).ok();
+        assert_eq!(m.completion_percent(), Some(50));
+        assert_eq!(m.child_progress(0), (0, 1));
+        assert!(m.set_style(0, MAX_STYLE + 1).is_err());
         let old = r#"{"id":0,"title":"t","parent":null,"children":[],"collapsed":false}"#;
         assert!(serde_json::from_str::<Topic>(old).is_ok());
     }

@@ -55,7 +55,8 @@ impl MindMapView {
                             .child(format!("#{g}"))
                     })
                     .collect();
-                let (done, assignee) = (t.done, t.assignee.clone());
+                let done = t.status == Some(app_core::Status::Done);
+                let assignee = t.assignee.clone();
                 Some(
                     div()
                         .id(("ol", id))
