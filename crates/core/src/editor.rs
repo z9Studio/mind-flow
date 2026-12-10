@@ -140,6 +140,21 @@ impl Editor {
         self.edit(|m| m.set_priority(sel, priority))
     }
 
+    pub fn set_done(&mut self, done: bool) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_done(sel, done))
+    }
+
+    pub fn set_assignee(&mut self, assignee: &str) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_assignee(sel, assignee))
+    }
+
+    pub fn set_tags(&mut self, tags: &str) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_tags(sel, tags))
+    }
+
     pub fn set_note(&mut self, note: &str) -> Result<(), CoreError> {
         let sel = self.selected;
         self.edit(|m| m.set_note(sel, note))

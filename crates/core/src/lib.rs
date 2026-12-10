@@ -7,6 +7,7 @@ pub mod mindmap;
 pub mod models;
 pub mod search;
 pub mod settings;
+mod templates;
 pub mod time;
 pub mod viewport;
 
@@ -17,5 +18,6 @@ pub use mindmap::{MindMap, Topic, TopicId};
 pub use models::{MAX_TITLE_LEN, NewNote, Note};
 pub use search::fuzzy_filter;
 pub use settings::{AppConfig, RecentFile, ThemePreference, WindowGeometry};
+pub use templates::{TEMPLATES, build_template};
 pub use time::{format_unix_timestamp, format_utc_timestamp};
 pub use viewport::Viewport;

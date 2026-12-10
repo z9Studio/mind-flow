@@ -13,6 +13,8 @@ use crate::studio::{BRANCHES, PRIORITY, hex, line, muted, panel, text};
 pub(crate) struct Inspector {
     name: Entity<InputState>,
     note: Entity<TextareaState>,
+    assignee: Entity<InputState>,
+    tags: Entity<InputState>,
     synced: Option<(TopicId, u64)>,
     _subs: Vec<Subscription>,
 }
@@ -26,6 +28,10 @@ impl Inspector {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<'_, MindMapView>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
         let note = cx.new(|cx| TextareaState::new(window, cx));
+        let assignee = cx.new(|cx| InputState::new(window, cx));
+        let tags = cx.new(|cx| InputState::new(window, cx).placeholder(t!("inspector.tags_hint")));
+        let on_assignee = cx.subscribe_in(&assignee, window, commit_on_enter_or_blur);
+        let on_tags = cx.subscribe_in(&tags, window, commit_on_enter_or_blur);
         let on_name = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit_inspector(cx);
@@ -39,9 +45,23 @@ impl Inspector {
         Self {
             name,
             note,
+            assignee,
+            tags,
             synced: None,
-            _subs: vec![on_name, on_note],
+            _subs: vec![on_name, on_note, on_assignee, on_tags],
         }
+    }
+}
+
+fn commit_on_enter_or_blur(
+    this: &mut MindMapView,
+    _: &Entity<InputState>,
+    event: &InputEvent,
+    _: &mut Window,
+    cx: &mut Context<'_, MindMapView>,
+) {
+    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+        this.commit_inspector(cx);
     }
 }
 
@@ -58,6 +78,8 @@ impl MindMapView {
         };
         let name = self.inspector.name.read(cx).value().to_string();
         let note = self.inspector.note.read(cx).value().to_string();
+        let assignee = self.inspector.assignee.read(cx).value().to_string();
+        let tags = self.inspector.tags.read(cx).value().to_string();
         let Some(topic) = self.editor.map().get(id) else {
             return;
         };
@@ -65,6 +87,8 @@ impl MindMapView {
             topic.title != name.trim() && !name.trim().is_empty(),
             topic.note != note,
         );
+        let reassign = topic.assignee != assignee.trim();
+        let retag = topic.tags.join(", ") != tags.trim();
         let prev = self.editor.selected();
         self.editor.select(id);
         if rename {
@@ -73,8 +97,14 @@ impl MindMapView {
         if renote {
             Self::report(self.editor.set_note(&note));
         }
+        if reassign {
+            Self::report(self.editor.set_assignee(&assignee));
+        }
+        if retag {
+            Self::report(self.editor.set_tags(&tags));
+        }
         self.editor.select(prev);
-        if rename || renote {
+        if rename || renote || reassign || retag {
             cx.notify();
         }
     }
@@ -92,12 +122,19 @@ impl MindMapView {
             return;
         };
         let (title, note) = (topic.title.clone(), topic.note.clone());
+        let (assignee, tags) = (topic.assignee.clone(), topic.tags.join(", "));
         self.inspector
             .name
             .update(cx, |s, cx| s.set_value(title, window, cx));
         self.inspector
             .note
             .update(cx, |s, cx| s.set_value(note, window, cx));
+        self.inspector
+            .assignee
+            .update(cx, |s, cx| s.set_value(assignee, window, cx));
+        self.inspector
+            .tags
+            .update(cx, |s, cx| s.set_value(tags, window, cx));
         self.inspector.synced = Some(key);
     }
 
@@ -108,11 +145,32 @@ impl MindMapView {
     ) -> impl IntoElement {
         self.sync_inspector(window, cx);
         let sel = self.editor.selected();
-        let (color, priority, kids) = self
+        let (color, priority, kids, done) = self
             .editor
             .map()
             .get(sel)
-            .map_or((None, None, 0), |t| (t.color, t.priority, t.children.len()));
+            .map_or((None, None, 0, false), |t| {
+                (t.color, t.priority, t.children.len(), t.done)
+            });
+        let done_chip = div()
+            .id("done")
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .border_1()
+            .border_color(if done { hex(0x0041_c183) } else { line() })
+            .text_sm()
+            .text_color(if done { hex(0x0041_c183) } else { muted() })
+            .child(if done { "☑" } else { "☐" })
+            .child(t!("inspector.done").into_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                Self::report(this.editor.set_done(!done));
+                cx.notify();
+            }));
 
         let swatches = BRANCHES.iter().enumerate().map(|(i, &c)| {
             let on = color == u8::try_from(i).ok();
@@ -184,6 +242,23 @@ impl MindMapView {
                     .gap_1p5()
                     .child(label(t!("inspector.name").into_owned()))
                     .child(Input::new(&self.inspector.name)),
+            )
+            .child(done_chip)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.assignee").into_owned()))
+                    .child(Input::new(&self.inspector.assignee)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(label(t!("inspector.tags").into_owned()))
+                    .child(Input::new(&self.inspector.tags)),
             )
             .child(
                 div()

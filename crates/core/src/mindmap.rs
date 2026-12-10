@@ -25,10 +25,20 @@ pub struct Topic {
     pub priority: Option<u8>,
     #[serde(default)]
     pub note: String,
+    /// Task completion checkbox.
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub assignee: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 pub const MAX_PRIORITY: u8 = 3;
 pub const MAX_NOTE_LEN: usize = 10_000;
+pub const MAX_ASSIGNEE_LEN: usize = 60;
+pub const MAX_TAGS: usize = 12;
+pub const MAX_TAG_LEN: usize = 24;
 
 /// A rooted tree of topics. All edits go through methods so the tree stays consistent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +79,9 @@ impl MindMap {
             color: None,
             priority: None,
             note: String::new(),
+            done: false,
+            assignee: String::new(),
+            tags: Vec::new(),
         };
         Ok(Self {
             topics: BTreeMap::from([(0, root)]),
@@ -116,6 +129,9 @@ impl MindMap {
             color: None,
             priority: None,
             note: String::new(),
+            done: false,
+            assignee: String::new(),
+            tags: Vec::new(),
         };
         self.topics.insert(id, topic);
         Ok(id)
@@ -167,6 +183,40 @@ impl MindMap {
             )));
         }
         note.clone_into(&mut self.topic_mut(id)?.note);
+        Ok(())
+    }
+
+    pub fn set_done(&mut self, id: TopicId, done: bool) -> Result<(), CoreError> {
+        self.topic_mut(id)?.done = done;
+        Ok(())
+    }
+
+    pub fn set_assignee(&mut self, id: TopicId, assignee: &str) -> Result<(), CoreError> {
+        let a = assignee.trim();
+        if a.chars().count() > MAX_ASSIGNEE_LEN {
+            return Err(CoreError::Validation(format!(
+                "assignee exceeds {MAX_ASSIGNEE_LEN} characters"
+            )));
+        }
+        a.clone_into(&mut self.topic_mut(id)?.assignee);
+        Ok(())
+    }
+
+    /// Replaces the tags from a comma-separated list; blanks and repeats are dropped.
+    pub fn set_tags(&mut self, id: TopicId, list: &str) -> Result<(), CoreError> {
+        let mut tags: Vec<String> = Vec::new();
+        for tag in list.split(',').map(|t| t.trim().trim_start_matches('#')) {
+            if tag.is_empty() || tags.iter().any(|t| t == tag) {
+                continue;
+            }
+            if tag.chars().count() > MAX_TAG_LEN || tags.len() == MAX_TAGS {
+                return Err(CoreError::Validation(format!(
+                    "at most {MAX_TAGS} tags of {MAX_TAG_LEN} characters"
+                )));
+            }
+            tags.push(tag.to_owned());
+        }
+        self.topic_mut(id)?.tags = tags;
         Ok(())
     }
 
@@ -324,6 +374,22 @@ impl MindMap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_task_fields_validate_and_old_files_still_load() {
+        let mut m = MindMap::new("r").unwrap_or_else(|_| unreachable!());
+        m.set_tags(0, " #a, b ,a,,").ok();
+        assert_eq!(
+            m.get(0).map(|t| t.tags.clone()),
+            Some(vec!["a".to_owned(), "b".to_owned()])
+        );
+        assert!(m.set_tags(0, &"x".repeat(25)).is_err());
+        assert!(m.set_assignee(0, &"y".repeat(61)).is_err());
+        m.set_done(0, true).ok();
+        assert!(m.get(0).is_some_and(|t| t.done));
+        let old = r#"{"id":0,"title":"t","parent":null,"children":[],"collapsed":false}"#;
+        assert!(serde_json::from_str::<Topic>(old).is_ok());
+    }
+
     #[test]
     fn test_indent_moves_under_previous_sibling_and_outdent_reverses() {
         let mut m = MindMap::new("r").unwrap_or_else(|_| unreachable!());

@@ -6,7 +6,7 @@ use gpui::{Context, div, px};
 
 use crate::mindmap_paint::resolve_color;
 use crate::mindmap_view::MindMapView;
-use crate::studio::{PRIORITY, hex, line, muted, panel, text};
+use crate::studio::{ACCENT, PRIORITY, hex, line, muted, panel, text};
 
 impl MindMapView {
     /// `wide` fills the editor (outline-only mode); otherwise it is a fixed side column.
@@ -42,6 +42,20 @@ impl MindMapView {
                         .text_color(c)
                         .child(format!("P{p}"))
                 });
+                let tags: Vec<_> = t
+                    .tags
+                    .iter()
+                    .map(|g| {
+                        div()
+                            .px_1p5()
+                            .rounded_sm()
+                            .text_size(px(10.0))
+                            .bg(hex(ACCENT).opacity(0.16))
+                            .text_color(hex(ACCENT))
+                            .child(format!("#{g}"))
+                    })
+                    .collect();
+                let (done, assignee) = (t.done, t.assignee.clone());
                 Some(
                     div()
                         .id(("ol", id))
@@ -73,12 +87,21 @@ impl MindMapView {
                                     cx.notify();
                                 })),
                         )
-                        .child(div().size(px(8.0)).rounded_full().bg(color))
+                        .child(if done {
+                            div().text_color(hex(0x0041_c183)).child("✓")
+                        } else {
+                            div().size(px(8.0)).rounded_full().bg(color)
+                        })
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().child(t.title.clone()))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .when(done, |d| d.line_through().text_color(muted()))
+                                        .child(t.title.clone()),
+                                )
                                 .when_some(
                                     t.note.lines().next().filter(|l| !l.trim().is_empty()),
                                     |d, note| {
@@ -93,6 +116,15 @@ impl MindMapView {
                                     },
                                 ),
                         )
+                        .children(tags)
+                        .when(!assignee.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted())
+                                    .child(format!("@{assignee}")),
+                            )
+                        })
                         .children(chip)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.editor.select(id);

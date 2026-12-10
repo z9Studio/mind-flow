@@ -107,6 +107,17 @@ impl MindMapView {
         true
     }
 
+    /// Replaces the map with a built-in template. Returns false when unsaved changes blocked it.
+    pub(crate) fn new_from_template(&mut self, id: &str, cx: &mut Context<'_, Self>) -> bool {
+        if !self.discard_ok(cx) {
+            return false;
+        }
+        if let Some(map) = app_core::build_template(id) {
+            self.replace_map(map, None, cx);
+        }
+        true
+    }
+
     /// Resets everything derived from the old map (layout cache, inspector, camera).
     fn replace_map(&mut self, map: MindMap, path: Option<PathBuf>, cx: &mut Context<'_, Self>) {
         self.editor = Editor::new(map);

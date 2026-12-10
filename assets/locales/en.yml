@@ -47,6 +47,10 @@ tool:
   sub: "+ Sub"
   sibling: "+ Sibling"
 inspector:
+  done: "Task completed"
+  assignee: "Assignee"
+  tags: "Tags"
+  tags_hint: "design, urgent"
   title: "Node Inspector"
   name: "Node name"
   color: "Color"
@@ -60,6 +64,7 @@ home:
   new_hint: "Start from a blank central topic"
   open: "Open or import"
   open_hint: "A .mindflow file, or an .xmind to import"
+  templates: "Start from a template"
   recent: "Recent mindmaps"
   empty: "Nothing here yet. Open or save a map and it shows up here."
   topics: "%{n} topics"

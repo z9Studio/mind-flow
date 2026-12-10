@@ -101,6 +101,36 @@ impl WorkspaceView {
                 .update(cx, super::mindmap_view::MindMapView::open);
             this.set_section(ActiveSection::Map, cx);
         });
+        let templates: Vec<_> = app_core::TEMPLATES
+            .iter()
+            .map(|&(id, root, branches)| {
+                div()
+                    .id(SharedString::from(format!("tpl-{id}")))
+                    .flex_1()
+                    .p_3()
+                    .rounded_xl()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(line())
+                    .bg(panel())
+                    .hover(|s| s.border_color(hex(ACCENT)).bg(raised()))
+                    .child(div().text_color(text()).child(root))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted())
+                            .child(branches.iter().map(|b| b.0).collect::<Vec<_>>().join(" · ")),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this
+                            .map_view
+                            .update(cx, |v, cx| v.new_from_template(id, cx))
+                        {
+                            this.set_section(ActiveSection::Map, cx);
+                        }
+                    }))
+            })
+            .collect();
         let rows: Vec<_> = self
             .config
             .recent
@@ -192,6 +222,18 @@ impl WorkspaceView {
                         )
                         .on_click(open),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_color(text())
+                            .child(t!("home.templates").into_owned()),
+                    )
+                    .child(div().flex().gap_3().children(templates)),
             )
             .child(
                 div()
