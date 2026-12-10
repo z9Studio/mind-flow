@@ -5,6 +5,7 @@ rust_i18n::i18n!("../../assets/locales", fallback = "en");
 pub mod assets;
 pub mod command_palette;
 pub mod i18n;
+pub mod mindmap_view;
 pub mod panels;
 pub mod primitives;
 pub mod text_input;

@@ -3,6 +3,7 @@ app:
   title: "Rust GPUI Boilerplate"
   subtitle: "Fast, lightweight, native desktop workspace"
 sidebar:
+  map: "Mind Map"
   notes: "Notes"
   settings: "Settings"
 notes:
@@ -27,3 +28,7 @@ settings:
   title: "Preferences"
   theme_label: "Appearance"
   save_toast: "Preferences saved"
+map:
+  central: "Central Topic"
+  new_topic: "Subtopic"
+  hint: "Tab: child · Enter: sibling · F2 / double-click: rename · Space: collapse · Delete: remove · Arrows: move · Cmd/Ctrl+Z: undo"

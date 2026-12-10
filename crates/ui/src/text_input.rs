@@ -52,6 +52,7 @@ impl TextInput {
         let cmd_or_ctrl = event.keystroke.modifiers.platform || event.keystroke.modifiers.control;
 
         if key == "enter" {
+            cx.stop_propagation();
             cx.emit(TextInputEvent::Submit);
             return;
         }

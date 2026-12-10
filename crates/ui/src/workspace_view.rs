@@ -13,6 +13,7 @@ use gpui::{
 use rust_i18n::t;
 
 use crate::command_palette::render_command_palette;
+use crate::mindmap_view::MindMapView;
 use crate::panels::{render_notes, render_settings, render_sidebar};
 use crate::primitives::{ButtonVariant, button};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -21,6 +22,7 @@ use crate::theme::{apply_theme, next_theme_preference, theme};
 /// Active navigation section inside the main workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveSection {
+    Map,
     Notes,
     Settings,
 }
@@ -38,6 +40,7 @@ pub struct WorkspaceView {
     notes: Vec<Note>,
     filtered_notes: Vec<Note>,
     search_query: String,
+    map_view: Entity<MindMapView>,
     note_input: Entity<TextInput>,
     search_input: Entity<TextInput>,
     _subscriptions: Vec<Subscription>,
@@ -86,6 +89,7 @@ impl WorkspaceView {
             }
         });
 
+        let map_view = cx.new(MindMapView::new);
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window);
 
@@ -95,12 +99,13 @@ impl WorkspaceView {
             db,
             runtime,
             focus_handle,
-            section: ActiveSection::Notes,
+            section: ActiveSection::Map,
             palette_open: false,
             toast: None,
             notes: Vec::new(),
             filtered_notes: Vec::new(),
             search_query: String::new(),
+            map_view,
             note_input,
             search_input,
             _subscriptions: vec![input_sub, search_sub, bounds_sub],
@@ -311,6 +316,7 @@ impl Render for WorkspaceView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let colors = theme(cx);
         let content = match self.section {
+            ActiveSection::Map => self.map_view.clone().into_any_element(),
             ActiveSection::Notes => render_notes(
                 self.notes.is_empty(),
                 self.filtered_notes.len(),

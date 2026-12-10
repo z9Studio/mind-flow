@@ -36,6 +36,16 @@ pub fn render_sidebar(
         )
         .child(
             button(
+                "nav-map",
+                t!("sidebar.map").into_owned(),
+                ButtonVariant::Ghost,
+                section == ActiveSection::Map,
+                colors,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_section(ActiveSection::Map, cx))),
+        )
+        .child(
+            button(
                 "nav-notes",
                 t!("sidebar.notes").into_owned(),
                 ButtonVariant::Ghost,
