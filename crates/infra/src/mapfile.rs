@@ -1,4 +1,4 @@
-//! Map files on disk: native `.nodely` (validated JSON) and Xmind `.xmind` archives.
+//! Map files on disk: native `.mindflow` (validated JSON) and Xmind `.xmind` archives.
 
 use std::fs;
 use std::io::{Cursor, Read, Write};
@@ -161,7 +161,7 @@ pub fn export_xmind(map: &MindMap) -> Result<Vec<u8>, CoreError> {
         ("content.json", content),
         (
             "metadata.json",
-            json!({ "creator": { "name": "Nodely", "version": env!("CARGO_PKG_VERSION") } }),
+            json!({ "creator": { "name": "MindFlow", "version": env!("CARGO_PKG_VERSION") } }),
         ),
         (
             "manifest.json",
@@ -264,14 +264,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap_or_else(|_| unreachable!());
         let mut map = MindMap::new("Root").unwrap_or_else(|_| unreachable!());
         map.add_child(0, "Child").ok();
-        for name in ["m.nodely", "m.xmind"] {
+        for name in ["m.mindflow", "m.xmind"] {
             let path = dir.path().join(name);
             assert!(save_map(&path, &map).is_ok());
             assert!(!dir.path().join(format!("{name}.tmp")).exists());
             let back = load_map(&path).unwrap_or_else(|_| unreachable!());
             assert_eq!(outline(&back), outline(&map), "{name}");
         }
-        fs::write(dir.path().join("bad.nodely"), "{").ok();
-        assert!(load_map(&dir.path().join("bad.nodely")).is_err());
+        fs::write(dir.path().join("bad.mindflow"), "{").ok();
+        assert!(load_map(&dir.path().join("bad.mindflow")).is_err());
     }
 }

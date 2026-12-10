@@ -2,7 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Run the desktop application in dev mode
 dev:
-    cargo run -p rust-boilerplate
+    cargo run -p mind-flow
 
 # Type-check all workspace crates
 check:
@@ -31,8 +31,8 @@ doc:
 
 # Build release binary with line-table debug symbols for flamegraphs/samply
 profile:
-    cargo build --profile profiling -p rust-boilerplate
+    cargo build --profile profiling -p mind-flow
 
 # Build optimized distribution binary
 dist:
-    cargo build --profile dist -p rust-boilerplate
+    cargo build --profile dist -p mind-flow

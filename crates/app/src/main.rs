@@ -15,7 +15,7 @@ use crate::tray::{SystemTray, TrayAction};
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const APP_ID: &str = "rust-boilerplate";
+const APP_ID: &str = "mind-flow";
 
 fn data_dir() -> PathBuf {
     dirs::data_local_dir()

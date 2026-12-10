@@ -18,13 +18,13 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
-            bin: rust-boilerplate
+            bin: mind-flow
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            bin: rust-boilerplate
+            bin: mind-flow
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: rust-boilerplate.exe
+            bin: mind-flow.exe
 
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build distribution binary
-        run: cargo build --profile dist --target ${{ matrix.target }} -p rust-boilerplate
+        run: cargo build --profile dist --target ${{ matrix.target }} -p mind-flow
 
       - name: Package artifact
         shell: bash

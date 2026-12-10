@@ -12,7 +12,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Hung Vu <vunamhung@users.noreply.github.com>"]
-repository = "https://github.com/vunamhung/rust-boilerplate"
+repository = "https://github.com/z9Studio/mind-flow"
 
 [workspace.dependencies]
 app-core = { path = "crates/core" }

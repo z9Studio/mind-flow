@@ -1,5 +1,5 @@
 app:
-  title: "Rust GPUI Boilerplate"
+  title: "MindFlow"
   subtitle: "Fast, lightweight, native desktop workspace"
 sidebar:
   map: "Mind Map"
@@ -34,6 +34,6 @@ map:
   untitled: "Untitled"
   saved: "Saved"
   opened: "Opened"
-  imported: "Imported from .xmind (save to keep as .nodely)"
+  imported: "Imported from .xmind (save to keep as .mindflow)"
   exported: "Exported to .xmind"
   unsaved_warning: "Unsaved changes. Press Cmd/Ctrl+O again to discard them and open."

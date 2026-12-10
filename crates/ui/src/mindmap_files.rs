@@ -38,7 +38,7 @@ impl MindMapView {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         let dir = dir.or_else(dirs::document_dir).unwrap_or_default();
-        let ext = if export { "xmind" } else { "nodely" };
+        let ext = if export { "xmind" } else { "mindflow" };
         let picked = cx.prompt_for_new_path(&dir, Some(&format!("{}.{ext}", t!("map.untitled"))));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(mut path))) = picked.await else {
