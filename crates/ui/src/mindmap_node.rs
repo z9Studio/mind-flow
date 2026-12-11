@@ -94,7 +94,12 @@ fn ring(z: f32, pct: u32, color: Hsla) -> impl IntoElement {
 
 impl MindMapView {
     /// Boundary regions of the shown map, padded and mapped to screen pixels.
-    pub(crate) fn zones(&self, lay: &app_core::Layout, vp: Viewport) -> Vec<Zone> {
+    pub(crate) fn zones(
+        &self,
+        lay: &app_core::Layout,
+        vp: Viewport,
+        lift: Option<&crate::mindmap_dnd::Lift>,
+    ) -> Vec<Zone> {
         let map = self.editor.map();
         let branch: std::collections::HashMap<_, _> =
             lay.nodes.iter().map(|n| (n.id, n.branch)).collect();
@@ -102,7 +107,11 @@ impl MindMapView {
             .into_iter()
             .map(|(id, x, y, w, h)| {
                 let pad = 12.0;
-                let (sx, sy) = vp.to_screen(x - pad, y - pad - 14.0);
+                // A region around a carried topic travels with it.
+                let (dx, dy) = lift
+                    .filter(|l| l.all.contains(&id))
+                    .map_or((0.0, 0.0), |l| l.offset);
+                let (sx, sy) = vp.to_screen(x + dx - pad, y + dy - pad - 14.0);
                 Zone {
                     x: sx,
                     y: sy,

@@ -1,3 +1,6 @@
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use app_core::{
@@ -29,6 +32,10 @@ pub enum ActiveSection {
 
 /// Frames spent re-claiming keyboard focus after a section change or palette close.
 const REFOCUS_FRAMES: u8 = 8;
+
+/// Orders config saves: each gets a number, and a save older than the last written one is skipped.
+static CONFIG_SEQ: AtomicU64 = AtomicU64::new(1);
+static LAST_WRITTEN: Mutex<u64> = Mutex::new(0);
 
 /// Main desktop workspace view built with pure GPUI, async SQLite CRUD, and theme persistence.
 pub struct WorkspaceView {
@@ -99,6 +106,9 @@ impl WorkspaceView {
             let MapEvent::Touched { path, topics } = event;
             this.remember(path, *topics);
         });
+        // Closing the window with unsaved changes warns first; closing again discards them.
+        let guarded = map_view.clone();
+        window.on_window_should_close(cx, move |_, cx| guarded.update(cx, MindMapView::discard_ok));
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
 
@@ -256,7 +266,14 @@ impl WorkspaceView {
     pub(crate) fn save_config_async(&self) {
         let store = self.config_store.clone();
         let cfg = self.config.clone();
+        let seq = CONFIG_SEQ.fetch_add(1, Ordering::Relaxed);
         self.runtime.spawn_blocking(move || {
+            // Blocking tasks can run out of order; an older snapshot must not overwrite a newer one.
+            let mut written = LAST_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+            if *written > seq {
+                return;
+            }
+            *written = seq;
             if let Err(err) = store.save(&cfg) {
                 tracing::warn!(%err, "failed to persist config");
             }

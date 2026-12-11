@@ -32,6 +32,17 @@ pub(crate) struct Lift {
     pub(crate) offset: (f32, f32),
 }
 
+/// Drop target for a pointer at `r` (0 = top edge, 1 = bottom edge) of a non-root box.
+fn band(r: f32, id: TopicId) -> DropAt {
+    if r < EDGE_BAND {
+        DropAt::Before(id)
+    } else if r > 1.0 - EDGE_BAND {
+        DropAt::After(id)
+    } else {
+        DropAt::Into(id)
+    }
+}
+
 impl MindMapView {
     /// A press on a topic: modifiers edit the selection, a plain press selects it unless it is
     /// already part of a group (so the group can be dragged); then a drag may begin.
@@ -132,14 +143,7 @@ impl MindMapView {
         if n.depth == 0 {
             return Some(DropAt::Into(n.id));
         }
-        let r = (y - n.y) / n.h;
-        Some(if r < EDGE_BAND {
-            DropAt::Before(n.id)
-        } else if r > 1.0 - EDGE_BAND {
-            DropAt::After(n.id)
-        } else {
-            DropAt::Into(n.id)
-        })
+        Some(band((y - n.y) / n.h, n.id))
     }
 
     pub(crate) fn marquee_start(&mut self, p: Point<Pixels>) {
@@ -171,5 +175,19 @@ impl MindMapView {
             self.editor.select_many(&hit);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_band_splits_a_box_into_before_into_after() {
+        assert_eq!(band(-0.2, 7), DropAt::Before(7));
+        assert_eq!(band(0.1, 7), DropAt::Before(7));
+        assert_eq!(band(0.5, 7), DropAt::Into(7));
+        assert_eq!(band(0.9, 7), DropAt::After(7));
+        assert_eq!(band(1.3, 7), DropAt::After(7));
     }
 }

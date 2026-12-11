@@ -1,6 +1,6 @@
 //! Home dashboard: start a map, open a file, and jump back into recent maps.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::RecentFile;
@@ -82,6 +82,13 @@ impl WorkspaceView {
 
     pub(crate) fn open_recent(&mut self, path: &str, cx: &mut Context<'_, Self>) {
         let path = PathBuf::from(path);
+        if !path.exists() {
+            // Deleted or moved since it was listed: drop the stale entry instead of failing forever.
+            self.config.recent.retain(|r| Path::new(&r.path) != path);
+            self.save_config_async();
+            cx.notify();
+            return;
+        }
         if self.map_view.update(cx, |v, cx| v.open_path(path, cx)) {
             self.set_section(ActiveSection::Map, cx);
         }

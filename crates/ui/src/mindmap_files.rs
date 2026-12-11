@@ -1,18 +1,14 @@
 //! Save, open and export for [`MindMapView`]; file I/O runs on the background executor.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use app_core::{Editor, MindMap};
-use app_infra::{load_map, save_map};
+use app_infra::{is_xmind, load_map, save_map};
 use gpui::{Context, PathPromptOptions};
 use rust_i18n::t;
 
 use crate::mindmap_view::{Focus, MapEvent, MindMapView};
-
-fn is_xmind(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("xmind"))
-}
 
 impl MindMapView {
     #[must_use]
@@ -20,9 +16,21 @@ impl MindMapView {
         self.saved != Some(self.editor.revision())
     }
 
+    /// Shows `message` in the status bar for a few seconds.
     fn say(&mut self, message: String, cx: &mut Context<'_, Self>) {
-        self.status = Some(message);
+        self.status = Some(message.clone());
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(6)).await;
+            // A newer message replaces this one; leave that alone.
+            let _ = this.update(cx, |view, cx| {
+                if view.status.as_ref() == Some(&message) {
+                    view.status = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Cmd+S writes to the current file; with `ask` (Save As, export, or no file yet) it prompts.
@@ -125,12 +133,7 @@ impl MindMapView {
         self.inspector.reset();
         self.fit_pending = true;
         self.want_focus = Focus::Map;
-        self.saved = if path.is_some() { Some(0) } else { None };
-        self.saved = self.saved.or(if self.path.is_none() && path.is_none() {
-            Some(0)
-        } else {
-            None
-        });
+        self.saved = Some(0);
         self.path = path;
         cx.notify();
     }

@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use app_core::{CoreError, MAX_TITLE_LEN, MindMap, TopicId};
 use serde_json::{Value, json};
@@ -25,7 +26,12 @@ fn invalid(msg: &str) -> CoreError {
     CoreError::Validation(msg.to_owned())
 }
 
-fn is_xmind(path: &Path) -> bool {
+/// Distinguishes temp files of saves that overlap in this process.
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// True when the extension says `.xmind` (the format is picked by extension).
+#[must_use]
+pub fn is_xmind(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("xmind"))
 }
@@ -51,7 +57,11 @@ pub fn save_map(path: &Path, map: &MindMap) -> Result<(), CoreError> {
         map.to_json()?.into_bytes()
     };
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     fs::write(&tmp, bytes).map_err(storage)?;
     fs::rename(&tmp, path).map_err(|err| {
         let _ = fs::remove_file(&tmp);

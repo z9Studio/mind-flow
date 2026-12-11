@@ -53,10 +53,21 @@ pub const MAX_NOTE_LEN: usize = 10_000;
 pub const MAX_ASSIGNEE_LEN: usize = 60;
 pub const MAX_TAGS: usize = 12;
 pub const MAX_TAG_LEN: usize = 24;
+/// Layout and undo copy the whole map, so cap it: a hostile or runaway file must not hang the app.
+pub const MAX_TOPICS: usize = 100_000;
+/// Version of the saved JSON; bump it when a change would make old readers misread a file.
+const FORMAT_VERSION: u32 = 1;
+
+fn format_version() -> u32 {
+    FORMAT_VERSION
+}
 
 /// A rooted tree of topics. All edits go through methods so the tree stays consistent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MindMap {
+    /// Files written before versioning have none and are version 1.
+    #[serde(default = "format_version")]
+    version: u32,
     topics: BTreeMap<TopicId, Topic>,
     root: TopicId,
     next_id: TopicId,
@@ -111,6 +122,7 @@ impl MindMap {
             tags: Vec::new(),
         };
         Ok(Self {
+            version: FORMAT_VERSION,
             topics: BTreeMap::from([(0, root)]),
             root: 0,
             next_id: 1,
@@ -144,6 +156,11 @@ impl MindMap {
     /// Appends a new child under `parent`.
     pub fn add_child(&mut self, parent: TopicId, title: &str) -> Result<TopicId, CoreError> {
         let title = clean_title(title)?;
+        if self.topics.len() >= MAX_TOPICS {
+            return Err(CoreError::Validation(format!(
+                "a map holds at most {MAX_TOPICS} topics"
+            )));
+        }
         let id = self.next_id;
         self.topic_mut(parent)?.children.push(id);
         self.next_id += 1;
@@ -529,6 +546,12 @@ impl MindMap {
 
     fn validate(&self) -> Result<(), CoreError> {
         let bad = |m: &str| Err(CoreError::Validation(format!("invalid mind map: {m}")));
+        if self.version > FORMAT_VERSION {
+            return bad("saved by a newer version of the app");
+        }
+        if self.topics.len() > MAX_TOPICS {
+            return bad("too many topics");
+        }
         match self.topics.get(&self.root) {
             Some(r) if r.parent.is_none() => {}
             _ => return bad("missing root"),
@@ -545,6 +568,17 @@ impl MindMap {
             };
             if t.id != id || id >= self.next_id {
                 return bad("id mismatch");
+            }
+            // Same limits the editing methods enforce; a hand-edited file must not bypass them.
+            if t.title.chars().count() > MAX_TITLE_LEN
+                || t.note.chars().count() > MAX_NOTE_LEN
+                || t.assignee.chars().count() > MAX_ASSIGNEE_LEN
+                || t.tags.len() > MAX_TAGS
+                || t.tags.iter().any(|g| g.chars().count() > MAX_TAG_LEN)
+                || t.priority.is_some_and(|p| p > MAX_PRIORITY)
+                || t.style > MAX_STYLE
+            {
+                return bad("a field is out of range");
             }
             for &c in &t.children {
                 if self.topics.get(&c).and_then(|x| x.parent) != Some(id) {
@@ -669,5 +703,20 @@ mod tests {
         );
         assert_eq!(m.topics_tagged("x"), vec![a, b]);
         assert_eq!(m.topics_tagged("nope"), Vec::<TopicId>::new());
+    }
+
+    #[test]
+    fn test_from_json_rejects_out_of_range_fields_and_newer_versions() {
+        let json = MindMap::new("r")
+            .and_then(|m| m.to_json())
+            .unwrap_or_default();
+        assert!(MindMap::from_json(&json).is_ok());
+        let long = json.replace("\"r\"", &format!("\"{}\"", "x".repeat(MAX_TITLE_LEN + 1)));
+        assert!(MindMap::from_json(&long).is_err());
+        let newer = json.replace("\"version\":1", "\"version\":2");
+        assert!(MindMap::from_json(&newer).is_err());
+        // Files saved before versioning have no field and still load.
+        let old = json.replace("\"version\":1,", "");
+        assert!(MindMap::from_json(&old).is_ok());
     }
 }

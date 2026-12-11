@@ -9,7 +9,7 @@ pub mod runtime;
 pub use config::ConfigStore;
 pub use db::Database;
 pub use logging::init_logging;
-pub use mapfile::{load_map, save_map};
+pub use mapfile::{is_xmind, load_map, save_map};
 pub use runtime::AsyncRuntime;
 
 const _: () = {

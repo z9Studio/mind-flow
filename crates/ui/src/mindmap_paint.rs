@@ -140,21 +140,23 @@ impl MindMapView {
         let off = lift.as_ref().map_or((0.0, 0.0), |l| l.offset);
         let moving = |id: TopicId| lift.as_ref().is_some_and(|l| l.all.contains(&id));
         // Carried topics follow the pointer, their branches stretching after them.
-        let shown: Vec<NodeBox> = lay
-            .nodes
-            .iter()
-            .map(|n| {
-                if moving(n.id) {
-                    NodeBox {
-                        x: n.x + off.0,
-                        y: n.y + off.1,
-                        ..*n
+        let moved: Option<Vec<NodeBox>> = lift.as_ref().map(|_| {
+            lay.nodes
+                .iter()
+                .map(|n| {
+                    if moving(n.id) {
+                        NodeBox {
+                            x: n.x + off.0,
+                            y: n.y + off.1,
+                            ..*n
+                        }
+                    } else {
+                        *n
                     }
-                } else {
-                    *n
-                }
-            })
-            .collect();
+                })
+                .collect()
+        });
+        let shown: &[NodeBox] = moved.as_deref().unwrap_or(&lay.nodes);
         let map = self.editor.map();
         let index = self.cache.as_ref().map(|c| &c.index);
         // Where the carried topics would attach if dropped now.
@@ -205,7 +207,7 @@ impl MindMapView {
             .chain(lifted.into_iter().map(|n| (n, true)))
             .filter_map(|(n, up)| self.node_element(n, vp, root_cx, up, cx))
             .collect();
-        let zones = self.zones(&lay, vp);
+        let zones = self.zones(&lay, vp, lift.as_ref());
         let labels = self.zone_labels(&zones);
         // Dashed outlines mark where the carried topics came from.
         let ghosts: Vec<Zone> = lift.as_ref().map_or_else(Vec::new, |l| {
