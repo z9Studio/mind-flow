@@ -93,8 +93,13 @@ fn run() -> anyhow::Result<()> {
                             let () = view.update(cx, WorkspaceView::toggle_theme);
                         }
                         TrayAction::Quit => {
-                            let () = cx.update(|cx| cx.quit());
-                            break;
+                            // Unsaved changes: bring the window forward with its warning instead.
+                            let ok = cx.update(|cx| view.update(cx, WorkspaceView::confirm_quit));
+                            if ok {
+                                let () = cx.update(|cx| cx.quit());
+                                break;
+                            }
+                            let () = cx.update(|cx| cx.activate(true));
                         }
                     }
                 }

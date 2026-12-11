@@ -114,6 +114,7 @@ studio:
   sc_sibling: "Enter  sibling"
   sc_rename: "F2  rename"
   sc_fold: "Space  fold"
+  sc_hand: "H  hand tool"
   sc_palette: "Ctrl/Cmd K  commands"
 palette:
   placeholder: "Type a command or a topic name..."

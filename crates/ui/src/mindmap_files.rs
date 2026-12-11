@@ -26,6 +26,8 @@ impl MindMapView {
             let _ = this.update(cx, |view, cx| {
                 if view.status.as_ref() == Some(&message) {
                     view.status = None;
+                    // The "press again to discard" warning expires with its message.
+                    view.confirm_discard = false;
                     cx.notify();
                 }
             });

@@ -472,6 +472,7 @@ impl WorkspaceView {
                     .child(hint("studio.sc_sibling"))
                     .child(hint("studio.sc_rename"))
                     .child(hint("studio.sc_fold"))
+                    .child(hint("studio.sc_hand"))
                     .child(hint("studio.sc_palette")),
             )
     }

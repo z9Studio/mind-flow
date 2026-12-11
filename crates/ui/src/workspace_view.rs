@@ -263,6 +263,11 @@ impl WorkspaceView {
         );
     }
 
+    /// False while unsaved changes block quitting (the first call warns, the second discards).
+    pub fn confirm_quit(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        self.map_view.update(cx, MindMapView::discard_ok)
+    }
+
     pub(crate) fn save_config_async(&self) {
         let store = self.config_store.clone();
         let cfg = self.config.clone();
