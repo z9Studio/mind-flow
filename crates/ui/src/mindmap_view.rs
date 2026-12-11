@@ -313,7 +313,7 @@ impl MindMapView {
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
-            ("h", false) => self.hand = !self.hand,
+            ("h", false) if !m.shift && !m.alt => self.hand = !self.hand,
             ("a", true) => self.editor.select_all(),
             ("escape", false) => {
                 self.cancel_drag();

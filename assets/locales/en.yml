@@ -38,6 +38,7 @@ map:
   exported: "Exported to .xmind"
   hint_short: "%{count} topics · Tab subtopic · Enter sibling"
   unsaved_warning: "Unsaved changes. Press Cmd/Ctrl+O again to discard them and open."
+  changed_while_opening: "The map changed while the file was loading, so it was not opened. Open it again."
 tool:
   boundary: "Boundary"
   note: "Note"

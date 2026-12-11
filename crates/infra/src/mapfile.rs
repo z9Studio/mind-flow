@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use app_core::{CoreError, MAX_TITLE_LEN, MindMap, TopicId};
 use serde_json::{Value, json};
@@ -26,8 +26,9 @@ fn invalid(msg: &str) -> CoreError {
     CoreError::Validation(msg.to_owned())
 }
 
-/// Distinguishes temp files of saves that overlap in this process.
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+/// Saves in this process take turns, so they can share one temp name (a crash leaves at most one).
+// shortcut: a second app instance saving the same file at once is not guarded; add a file lock then.
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
 /// True when the extension says `.xmind` (the format is picked by extension).
 #[must_use]
@@ -56,12 +57,9 @@ pub fn save_map(path: &Path, map: &MindMap) -> Result<(), CoreError> {
     } else {
         map.to_json()?.into_bytes()
     };
+    let _turn = SAVE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
+    tmp.push(".tmp");
     fs::write(&tmp, bytes).map_err(storage)?;
     fs::rename(&tmp, path).map_err(|err| {
         let _ = fs::remove_file(&tmp);

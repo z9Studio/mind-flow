@@ -172,13 +172,14 @@ impl MindMapView {
     }
 
     fn load(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+        let revision = self.editor.revision();
         cx.spawn(async move |this, cx| {
             let source = path.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move { load_map(&source) })
                 .await;
-            let _ = this.update(cx, |view, cx| view.finish_open(&path, result, cx));
+            let _ = this.update(cx, |view, cx| view.finish_open(&path, revision, result, cx));
         })
         .detach();
     }
@@ -186,9 +187,15 @@ impl MindMapView {
     fn finish_open(
         &mut self,
         path: &Path,
+        revision: u64,
         result: Result<MindMap, app_core::CoreError>,
         cx: &mut Context<'_, Self>,
     ) {
+        // Edits made while the file was loading would be wiped by replacing the map.
+        if result.is_ok() && self.editor.revision() != revision {
+            self.say(t!("map.changed_while_opening").into_owned(), cx);
+            return;
+        }
         match result {
             Ok(map) => {
                 let topics = map.len();
