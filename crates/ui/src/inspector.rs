@@ -1,6 +1,6 @@
 //! Right-hand node inspector: name, colour, priority and note of the selected topic.
 
-use app_core::{MAX_STYLE, Status, TopicId};
+use app_core::{MAX_STYLE, Status, TopicId, format_day, parse_day};
 use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui::prelude::*;
 use gpui::{Context, Entity, Subscription, Window, div, px};
@@ -15,6 +15,8 @@ pub(crate) struct Inspector {
     note: Entity<TextareaState>,
     assignee: Entity<InputState>,
     tags: Entity<InputState>,
+    start: Entity<InputState>,
+    due: Entity<InputState>,
     synced: Option<(TopicId, u64)>,
     _subs: Vec<Subscription>,
 }
@@ -30,6 +32,13 @@ impl Inspector {
         let note = cx.new(|cx| TextareaState::new(window, cx));
         let assignee = cx.new(|cx| InputState::new(window, cx));
         let tags = cx.new(|cx| InputState::new(window, cx).placeholder(t!("inspector.tags_hint")));
+        let date_input = |window: &mut Window, cx: &mut Context<'_, MindMapView>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("inspector.date_hint")))
+        };
+        let start = date_input(window, cx);
+        let due = date_input(window, cx);
+        let on_start = cx.subscribe_in(&start, window, commit_on_enter_or_blur);
+        let on_due = cx.subscribe_in(&due, window, commit_on_enter_or_blur);
         let on_assignee = cx.subscribe_in(&assignee, window, commit_on_enter_or_blur);
         let on_tags = cx.subscribe_in(&tags, window, commit_on_enter_or_blur);
         let on_name = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| {
@@ -47,8 +56,10 @@ impl Inspector {
             note,
             assignee,
             tags,
+            start,
+            due,
             synced: None,
-            _subs: vec![on_name, on_note, on_assignee, on_tags],
+            _subs: vec![on_name, on_note, on_assignee, on_tags, on_start, on_due],
         }
     }
 }
@@ -95,6 +106,10 @@ impl MindMapView {
         let note = self.inspector.note.read(cx).value().to_string();
         let assignee = self.inspector.assignee.read(cx).value().to_string();
         let tags = self.inspector.tags.read(cx).value().to_string();
+        let (start, due) = (
+            self.inspector.start.read(cx).value().to_string(),
+            self.inspector.due.read(cx).value().to_string(),
+        );
         let Some(topic) = self.editor.map().get(id) else {
             return;
         };
@@ -104,6 +119,13 @@ impl MindMapView {
         );
         let reassign = topic.assignee != assignee.trim();
         let retag = topic.tags.join(", ") != tags.trim();
+        // Blank clears a date; anything else must parse, otherwise nothing is changed.
+        let day = |text: &str| (!text.trim().is_empty()).then(|| parse_day(text));
+        let dates = match (day(&start), day(&due)) {
+            (Some(None), _) | (_, Some(None)) => Err(()),
+            (s, e) => Ok((s.flatten(), e.flatten())),
+        };
+        let redate = dates.is_ok_and(|d| d != (topic.start, topic.end));
         let prev = self.editor.selection();
         self.editor.select(id);
         if rename {
@@ -118,8 +140,16 @@ impl MindMapView {
         if retag {
             Self::report(self.editor.set_tags(&tags));
         }
+        if redate || dates.is_err() {
+            let result = dates
+                .map_err(|()| app_core::CoreError::Validation("bad date".to_owned()))
+                .and_then(|(s, e)| self.editor.set_dates(s, e));
+            if result.is_err() {
+                self.say(t!("timeline.bad_date").into_owned(), cx);
+            }
+        }
         self.editor.restore_selection(&prev);
-        if rename || renote || reassign || retag {
+        if rename || renote || reassign || retag || redate {
             cx.notify();
         }
     }
@@ -138,6 +168,10 @@ impl MindMapView {
         };
         let (title, note) = (topic.title.clone(), topic.note.clone());
         let (assignee, tags) = (topic.assignee.clone(), topic.tags.join(", "));
+        let (start, due) = (
+            topic.start.map_or_default(format_day),
+            topic.end.map_or_default(format_day),
+        );
         self.inspector
             .name
             .update(cx, |s, cx| s.set_value(title, window, cx));
@@ -150,6 +184,12 @@ impl MindMapView {
         self.inspector
             .tags
             .update(cx, |s, cx| s.set_value(tags, window, cx));
+        self.inspector
+            .start
+            .update(cx, |s, cx| s.set_value(start, window, cx));
+        self.inspector
+            .due
+            .update(cx, |s, cx| s.set_value(due, window, cx));
         self.inspector.synced = Some(key);
     }
 
@@ -342,6 +382,29 @@ impl MindMapView {
                     .gap_1p5()
                     .child(label(t!("inspector.tags").into_owned()))
                     .child(Input::new(&self.inspector.tags)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(label(t!("inspector.start").into_owned()))
+                            .child(Input::new(&self.inspector.start)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(label(t!("inspector.due").into_owned()))
+                            .child(Input::new(&self.inspector.due)),
+                    ),
             )
             .child(
                 div()

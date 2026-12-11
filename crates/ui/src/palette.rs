@@ -87,6 +87,11 @@ fn groups(map: &MindMap) -> Vec<(String, Vec<Entry>)> {
                     t!("palette.split").into_owned(),
                     IconName::PanelLeft,
                 ),
+                (
+                    Cmd::View(ViewMode::Timeline),
+                    t!("palette.timeline").into_owned(),
+                    IconName::Menu,
+                ),
                 m(MapCmd::Present, "palette.present", IconName::Play),
                 m(MapCmd::Fit, "palette.fit", IconName::Maximize),
                 m(MapCmd::ZoomIn, "palette.zoom_in", IconName::Plus),

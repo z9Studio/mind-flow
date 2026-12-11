@@ -19,5 +19,5 @@ pub use models::{MAX_TITLE_LEN, NewNote, Note};
 pub use search::fuzzy_filter;
 pub use settings::{AppConfig, RecentFile, ThemePreference, WindowGeometry};
 pub use templates::{TEMPLATES, build_template};
-pub use time::{format_unix_timestamp, format_utc_timestamp};
+pub use time::{format_day, format_unix_timestamp, format_utc_timestamp, parse_day, today};
 pub use viewport::Viewport;

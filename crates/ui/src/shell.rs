@@ -10,7 +10,7 @@ use crate::mindmap_view::ViewMode;
 use crate::studio::{ACCENT, AMBER, GREEN, bg, hex, line, muted, panel, raised, text};
 use crate::workspace_view::{ActiveSection, WorkspaceView};
 
-fn tab(id: &'static str, icon: IconName, label: String, active: bool) -> Stateful<Div> {
+fn tab(id: &'static str, icon: Icon, label: String, active: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -28,7 +28,7 @@ fn tab(id: &'static str, icon: IconName, label: String, active: bool) -> Statefu
                 .border_color(hex(ACCENT).opacity(0.5))
         })
         .when(!active, |d| d.hover(|s| s.bg(text().opacity(0.06))))
-        .child(Icon::new(icon).small())
+        .child(icon.small())
         .child(label)
 }
 
@@ -193,7 +193,7 @@ impl WorkspaceView {
                         .child(
                             tab(
                                 "tab-canvas",
-                                IconName::LayoutDashboard,
+                                Icon::new(IconName::LayoutDashboard),
                                 t!("studio.tab_canvas").into_owned(),
                                 mode == ViewMode::Canvas,
                             )
@@ -202,7 +202,7 @@ impl WorkspaceView {
                         .child(
                             tab(
                                 "tab-outline",
-                                IconName::Menu,
+                                Icon::new(IconName::Menu),
                                 t!("studio.tab_outline").into_owned(),
                                 mode == ViewMode::Outline,
                             )
@@ -211,7 +211,7 @@ impl WorkspaceView {
                         .child(
                             tab(
                                 "tab-split",
-                                IconName::PanelLeft,
+                                Icon::new(IconName::PanelLeft),
                                 t!("studio.tab_split").into_owned(),
                                 mode == ViewMode::Split,
                             )
@@ -219,8 +219,17 @@ impl WorkspaceView {
                         )
                         .child(
                             tab(
+                                "tab-timeline",
+                                crate::studio::asset_icon("calendar-days"),
+                                t!("studio.tab_timeline").into_owned(),
+                                mode == ViewMode::Timeline,
+                            )
+                            .on_click(set(ViewMode::Timeline)),
+                        )
+                        .child(
+                            tab(
                                 "tab-present",
-                                IconName::Play,
+                                Icon::new(IconName::Play),
                                 t!("studio.tab_present").into_owned(),
                                 mode == ViewMode::Present,
                             )

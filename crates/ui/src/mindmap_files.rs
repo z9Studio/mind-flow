@@ -17,7 +17,7 @@ impl MindMapView {
     }
 
     /// Shows `message` in the status bar for a few seconds.
-    fn say(&mut self, message: String, cx: &mut Context<'_, Self>) {
+    pub(crate) fn say(&mut self, message: String, cx: &mut Context<'_, Self>) {
         self.status = Some(message.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {

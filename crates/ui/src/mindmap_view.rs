@@ -53,6 +53,7 @@ pub enum ViewMode {
     Canvas,
     Outline,
     Split,
+    Timeline,
     Present,
 }
 
@@ -99,6 +100,8 @@ pub struct MindMapView {
     pub(crate) drag: Option<Drag>,
     /// Hand tool: dragging anywhere, topics included, pans the canvas instead of editing.
     pub(crate) hand: bool,
+    /// A timeline bar being dragged to new dates.
+    pub(crate) tl_drag: Option<crate::mindmap_timeline::BarDrag>,
     /// A press on the minimap is steering the camera.
     pub(crate) minimap_drag: bool,
     pub(crate) node_drag: Option<NodeDrag>,
@@ -143,6 +146,7 @@ impl MindMapView {
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             drag: None,
             hand: false,
+            tl_drag: None,
             minimap_drag: false,
             node_drag: None,
             drop: None,
@@ -385,7 +389,8 @@ impl Render for MindMapView {
         }
         let present = self.mode == ViewMode::Present;
         let show_outline = matches!(self.mode, ViewMode::Outline | ViewMode::Split);
-        let show_canvas = self.mode != ViewMode::Outline;
+        let show_timeline = self.mode == ViewMode::Timeline;
+        let show_canvas = !matches!(self.mode, ViewMode::Outline | ViewMode::Timeline);
         div()
             .id("mindmap")
             .key_context(KEY_CONTEXT)
@@ -407,6 +412,7 @@ impl Render for MindMapView {
                 cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)),
             )
             .when(show_outline, |el| el.child(self.outline(!show_canvas, cx)))
+            .when(show_timeline, |el| el.child(self.timeline(cx)))
             .when(show_canvas, |el| el.child(self.canvas_area(window, cx)))
             .child(if present {
                 self.notes_panel().into_any_element()

@@ -21,6 +21,7 @@ mod mindmap_files;
 mod mindmap_node;
 mod mindmap_paint;
 mod mindmap_present;
+mod mindmap_timeline;
 pub mod mindmap_view;
 mod outline;
 mod palette;

@@ -256,6 +256,11 @@ impl Editor {
         self.edit(|m| m.set_assignee(sel, assignee))
     }
 
+    pub fn set_dates(&mut self, start: Option<i32>, end: Option<i32>) -> Result<(), CoreError> {
+        let sel = self.selected;
+        self.edit(|m| m.set_dates(sel, start, end))
+    }
+
     pub fn set_tags(&mut self, tags: &str) -> Result<(), CoreError> {
         let sel = self.selected;
         self.edit(|m| m.set_tags(sel, tags))

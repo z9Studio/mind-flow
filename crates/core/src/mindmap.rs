@@ -37,6 +37,12 @@ pub struct Topic {
     pub assignee: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// First day of the topic's schedule, in days since 1970-01-01.
+    #[serde(default)]
+    pub start: Option<i32>,
+    /// Last day (inclusive); with only one of `start`/`end` set the topic is a one-day milestone.
+    #[serde(default)]
+    pub end: Option<i32>,
 }
 
 /// Task state of a topic.
@@ -120,6 +126,8 @@ impl MindMap {
             style: 0,
             assignee: String::new(),
             tags: Vec::new(),
+            start: None,
+            end: None,
         };
         Ok(Self {
             version: FORMAT_VERSION,
@@ -178,6 +186,8 @@ impl MindMap {
             style: 0,
             assignee: String::new(),
             tags: Vec::new(),
+            start: None,
+            end: None,
         };
         self.topics.insert(id, topic);
         Ok(id)
@@ -330,6 +340,42 @@ impl MindMap {
         }
         a.clone_into(&mut self.topic_mut(id)?.assignee);
         Ok(())
+    }
+
+    /// Schedules a topic; `None` for both clears it. The end may not precede the start.
+    pub fn set_dates(
+        &mut self,
+        id: TopicId,
+        start: Option<i32>,
+        end: Option<i32>,
+    ) -> Result<(), CoreError> {
+        if matches!((start, end), (Some(s), Some(e)) if e < s) {
+            return Err(CoreError::Validation(
+                "the end date is before the start date".to_owned(),
+            ));
+        }
+        let t = self.topic_mut(id)?;
+        t.start = start;
+        t.end = end;
+        Ok(())
+    }
+
+    /// Every topic with a date, as `(id, first day, last day)`, in document order.
+    /// Collapsed branches are included: a schedule does not depend on what is folded.
+    #[must_use]
+    pub fn scheduled(&self) -> Vec<(TopicId, i32, i32)> {
+        let mut out = Vec::new();
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let Some(t) = self.topics.get(&id) else {
+                continue;
+            };
+            if let Some(first) = t.start.or(t.end) {
+                out.push((id, first, t.end.or(t.start).unwrap_or(first)));
+            }
+            stack.extend(t.children.iter().rev());
+        }
+        out
     }
 
     /// Replaces the tags from a comma-separated list; blanks and repeats are dropped.
@@ -577,6 +623,7 @@ impl MindMap {
                 || t.tags.iter().any(|g| g.chars().count() > MAX_TAG_LEN)
                 || t.priority.is_some_and(|p| p > MAX_PRIORITY)
                 || t.style > MAX_STYLE
+                || matches!((t.start, t.end), (Some(s), Some(e)) if e < s)
             {
                 return bad("a field is out of range");
             }
@@ -703,6 +750,19 @@ mod tests {
         );
         assert_eq!(m.topics_tagged("x"), vec![a, b]);
         assert_eq!(m.topics_tagged("nope"), Vec::<TopicId>::new());
+    }
+
+    #[test]
+    fn test_scheduling_orders_by_document_and_rejects_backwards_ranges() {
+        let mut m = MindMap::new("r").unwrap_or_else(|_| unreachable!());
+        let a = m.add_child(0, "a").unwrap_or_default();
+        let b = m.add_child(0, "b").unwrap_or_default();
+        assert!(m.set_dates(b, Some(10), Some(12)).is_ok());
+        assert!(m.set_dates(a, Some(5), None).is_ok());
+        assert!(m.set_dates(a, Some(9), Some(8)).is_err());
+        assert_eq!(m.scheduled(), vec![(a, 5, 5), (b, 10, 12)]);
+        assert!(m.set_dates(b, None, None).is_ok());
+        assert_eq!(m.scheduled(), vec![(a, 5, 5)]);
     }
 
     #[test]
