@@ -267,12 +267,13 @@ impl MindMapView {
             .h_full()
             .overflow_hidden()
             .bg(bg())
+            .when(self.hand, |d| d.cursor(gpui::CursorStyle::OpenHand))
             .on_scroll(cx.listener(|this, e, _, cx| this.on_scroll(e, cx)))
             .on_pinch(cx.listener(|this, e, _, cx| this.on_pinch(e, cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
-                    if e.modifiers.shift {
+                    if e.modifiers.shift && !this.hand {
                         this.marquee_start(e.position);
                     } else {
                         this.drag_start(e.position);
@@ -312,10 +313,9 @@ impl MindMapView {
                     .bg(hex(ACCENT).opacity(0.10))
             }))
             .when(!present && lift.is_none() && single, |d| {
-                d.children(self.hover_bar(vp, cx))
-                    .child(self.toolbar(cx))
-                    .child(self.minimap(&lay, cx))
+                d.children(self.hover_bar(vp, cx)).child(self.toolbar(cx))
             })
+            .when(!present, |d| d.child(self.minimap(&lay, cx)))
             .when(present, |d| {
                 d.child(self.present_bar(cx)).child(self.filmstrip(cx))
             })

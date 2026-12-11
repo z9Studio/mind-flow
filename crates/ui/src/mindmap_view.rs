@@ -97,6 +97,10 @@ pub struct MindMapView {
     pub(crate) fit_pending: bool,
     pub(crate) canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     pub(crate) drag: Option<Drag>,
+    /// Hand tool: dragging anywhere, topics included, pans the canvas instead of editing.
+    pub(crate) hand: bool,
+    /// A press on the minimap is steering the camera.
+    pub(crate) minimap_drag: bool,
     pub(crate) node_drag: Option<NodeDrag>,
     pub(crate) drop: Option<app_core::DropAt>,
     pub(crate) marquee: Option<crate::mindmap_dnd::Marquee>,
@@ -138,6 +142,8 @@ impl MindMapView {
             fit_pending: true,
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             drag: None,
+            hand: false,
+            minimap_drag: false,
             node_drag: None,
             drop: None,
             marquee: None,
@@ -307,6 +313,7 @@ impl MindMapView {
             ("tab", false) => self.add_and_rename(true, cx),
             ("enter", false) => self.add_and_rename(false, cx),
             ("f2", false) => self.begin_rename(cx),
+            ("h", false) => self.hand = !self.hand,
             ("a", true) => self.editor.select_all(),
             ("escape", false) => {
                 self.cancel_drag();
@@ -345,7 +352,10 @@ impl MindMapView {
         // GPUI delivers the node's click before the canvas sees the mouse-up, so a finished drag
         // is recognised by the drag still being in flight.
         let dragged = self.node_drag.is_some_and(|d| d.moved);
-        if std::mem::take(&mut self.suppress_click) || std::mem::take(&mut self.toggled) || dragged
+        if self.hand
+            || std::mem::take(&mut self.suppress_click)
+            || std::mem::take(&mut self.toggled)
+            || dragged
         {
             return;
         }

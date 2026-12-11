@@ -6,8 +6,8 @@ use app_core::{Layout, Viewport};
 use gpui::component::{Icon, IconName, Sizable as _};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, BorderStyle, Bounds, Context, Div, Hsla, MouseButton, SharedString, Stateful,
-    canvas, div, fill, outline, point, px, size,
+    AnyElement, BorderStyle, Bounds, Context, Div, Hsla, MouseButton, PathBuilder, SharedString,
+    Stateful, canvas, div, fill, outline, point, px, size,
 };
 use rust_i18n::t;
 
@@ -187,6 +187,7 @@ impl MindMapView {
 
     pub(crate) fn zoom_bar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let pct = format!("{:.0}%", self.vp.zoom * 100.0);
+        let hand = self.hand;
         glass()
             .absolute()
             .left(px(16.0))
@@ -216,6 +217,21 @@ impl MindMapView {
                     .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
             )
             .child(div().w(px(1.0)).h(px(16.0)).mx_1().bg(line()))
+            .child(
+                div()
+                    .id("z-hand")
+                    .p_1p5()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(if hand { hex(ACCENT) } else { muted() })
+                    .when(hand, |d| d.bg(hex(ACCENT).opacity(0.18)))
+                    .hover(|s| s.bg(text().opacity(0.07)))
+                    .child(asset_icon("hand").small())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.hand = !this.hand;
+                        cx.notify();
+                    })),
+            )
             .child(
                 icon_button("undo", IconName::Undo2).on_click(cx.listener(|this, _, _, cx| {
                     let _ = this.editor.undo();
@@ -256,6 +272,29 @@ impl MindMapView {
                 )
             })
             .collect();
+        // Branches as thin straight links, so the shape of the map reads at a glance.
+        let index = self.cache.as_ref().map(|c| &c.index);
+        let links: Vec<(f32, f32, f32, f32, Hsla)> = lay
+            .edges
+            .iter()
+            .filter(|_| colored)
+            .filter_map(|&(p, c)| {
+                let a = lay.nodes.get(*index?.get(&p)?)?;
+                let b = lay.nodes.get(*index?.get(&c)?)?;
+                let (from, to) = if b.x > a.x {
+                    ((a.x + a.w, a.y + a.h / 2.0), (b.x, b.y + b.h / 2.0))
+                } else {
+                    ((a.x, a.y + a.h / 2.0), (b.x + b.w, b.y + b.h / 2.0))
+                };
+                Some((
+                    ox + from.0 * scale,
+                    oy + from.1 * scale,
+                    ox + to.0 * scale,
+                    oy + to.1 * scale,
+                    resolve_color(map, c, b.branch).opacity(0.55),
+                ))
+            })
+            .collect();
         let b = self.canvas_bounds.get();
         let (vw, vh) = (f32::from(b.size.width), f32::from(b.size.height));
         let (x0, y0, x1, y1) = self.vp.visible_rect(vw, vh);
@@ -266,6 +305,20 @@ impl MindMapView {
             (y1 - y0) * scale,
         );
         let (lw, lh) = (lay.width, lay.height);
+        // Centres the camera on the map point under the pointer.
+        let recenter =
+            move |this: &mut MindMapView, at: gpui::Point<gpui::Pixels>, w: (f32, f32)| {
+                let b = this.canvas_bounds.get();
+                let left = b.origin.x + b.size.width - px(16.0 + MAP_W);
+                let top = b.origin.y + b.size.height - px(16.0 + MAP_H);
+                let (mx, my) = (f32::from(at.x - left), f32::from(at.y - top));
+                let (qx, qy) = (
+                    ((mx - ox) / scale).clamp(0.0, lw),
+                    ((my - oy) / scale).clamp(0.0, lh),
+                );
+                this.vp.pan_x = w.0 / 2.0 - qx * this.vp.zoom;
+                this.vp.pan_y = w.1 / 2.0 - qy * this.vp.zoom;
+            };
         glass()
             .id("minimap")
             .absolute()
@@ -279,28 +332,48 @@ impl MindMapView {
                 MouseButton::Left,
                 cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    let b = this.canvas_bounds.get();
-                    let left = b.origin.x + b.size.width - px(16.0 + MAP_W);
-                    let top = b.origin.y + b.size.height - px(16.0 + MAP_H);
-                    let (mx, my) = (
-                        f32::from(e.position.x - left),
-                        f32::from(e.position.y - top),
-                    );
-                    let (px_, py_) = (
-                        ((mx - ox) / scale).clamp(0.0, lw),
-                        ((my - oy) / scale).clamp(0.0, lh),
-                    );
-                    let (w, h) = this.view_size(window);
-                    this.vp.pan_x = w / 2.0 - px_ * this.vp.zoom;
-                    this.vp.pan_y = h / 2.0 - py_ * this.vp.zoom;
+                    this.minimap_drag = true;
+                    let size = this.view_size(window);
+                    recenter(this, e.position, size);
                     cx.notify();
                 }),
+            )
+            .on_mouse_move(
+                cx.listener(move |this, e: &gpui::MouseMoveEvent, window, cx| {
+                    if !this.minimap_drag {
+                        return;
+                    }
+                    if e.pressed_button != Some(MouseButton::Left) {
+                        this.minimap_drag = false;
+                        return;
+                    }
+                    cx.stop_propagation();
+                    let size = this.view_size(window);
+                    recenter(this, e.position, size);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.minimap_drag = false),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.minimap_drag = false),
             )
             .child(
                 canvas(
                     |_, _, _| (),
                     move |bounds, (), window, _| {
                         let o = bounds.origin;
+                        for &(x0, y0, x1, y1, c) in &links {
+                            let mut b = PathBuilder::stroke(px(1.0));
+                            b.move_to(point(o.x + px(x0), o.y + px(y0)));
+                            b.line_to(point(o.x + px(x1), o.y + px(y1)));
+                            if let Ok(path) = b.build() {
+                                window.paint_path(path, c);
+                            }
+                        }
                         for &(x, y, w, h, c) in &rects {
                             let q =
                                 Bounds::new(point(o.x + px(x), o.y + px(y)), size(px(w), px(h)));
@@ -309,6 +382,7 @@ impl MindMapView {
                         let (vx, vy, vw, vh) = view;
                         let q =
                             Bounds::new(point(o.x + px(vx), o.y + px(vy)), size(px(vw), px(vh)));
+                        window.paint_quad(fill(q, hex(ACCENT).opacity(0.10)).corner_radii(px(3.0)));
                         window.paint_quad(
                             outline(q, hex(ACCENT), BorderStyle::Solid).corner_radii(px(3.0)),
                         );

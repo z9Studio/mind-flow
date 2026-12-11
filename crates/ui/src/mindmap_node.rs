@@ -332,10 +332,15 @@ impl MindMapView {
                     MouseButton::Left,
                     cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.node_press(id, e.modifiers, e.position);
+                        if this.hand {
+                            this.drag_start(e.position);
+                        } else {
+                            this.node_press(id, e.modifiers, e.position);
+                        }
                         cx.notify();
                     }),
                 )
+                .when(self.hand, |d| d.cursor(gpui::CursorStyle::OpenHand))
                 .on_click(cx.listener(move |this, e, _, cx| this.on_node_click(id, e, cx)))
                 .child(body)
                 .children(prio)
